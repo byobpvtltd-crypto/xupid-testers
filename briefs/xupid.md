@@ -8,16 +8,18 @@ chatting, then the app introduces you to matches. This build talks to the LIVE s
   test_account.md, and tick both boxes.
 - Don't send messages that could upset real people, and don't report or block anyone.
 
+The test account is already signed up (profile and a photo are done). After signing in you
+should land in the app; if a short intro or a photo-swiping screen shows first, go through it.
 Cover, in this order, noting anything broken, confusing or ugly:
-1. First screens and sign-in (welcome screens, phone number, code).
-2. If shown: the sign-up questions (gender, who to see, looking for, birthday, city search,
-   children, height, drinking, smoking, weed, drugs, faith, the "You, and them" summary).
-   Check the city search: type a few letters and pick from the list.
-3. Talk: send 3-4 short messages to the bestie. Check your message shows one grey tick, then
-   two pink ticks with typing dots, then a reply. Try a GIF from the sticker button.
-4. Identity tab: is it clear what to do? Does "Talk to bestie" open the chat?
-5. Matches and Chats tabs: is it clear what's happening when there are no matches yet?
-6. Account tab and Edit profile: change one answer and save it.
+1. Sign-in (number, code). Check the code box and the "Change number" / "Resend code" links.
+2. Talk: send 4-5 short, friendly messages to the bestie and read its replies. Check your
+   message shows one grey tick, then two pink ticks with typing dots, then a reply. Try a GIF
+   from the sticker button. Judge: does the bestie feel fun and human, or dry?
+3. Identity tab: is it clear what to do? Does "Talk to bestie" open the chat?
+4. Matches and Chats tabs: is it clear what's happening when there are no matches yet?
+5. Account tab and Edit profile: change your city with the city search (type a few letters,
+   pick from the list) and one other answer, and save.
+6. Close and reopen the app once: are you still signed in, on the same tab?
 Report anything a new user in India would find confusing, slow or broken.
 
 ---
