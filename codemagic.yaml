@@ -1,0 +1,55 @@
+# iPhone testers on Codemagic's Mac mini M2 (free minutes), started by
+# .github/workflows/codemagic-testers.yml through the Codemagic API.
+# The keys (LLM_API_KEY, TEST_ACCOUNT) come from the encrypted variable group "testers",
+# which that GitHub job fills from its own secrets. The persona settings come per build.
+workflows:
+  ios-testers:
+    name: iPhone testers
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      xcode: latest
+      groups:
+        - testers
+    scripts:
+      - name: App (simulator build)
+        script: |
+          case "$IOS_BUILD_URL" in https://*) ;; *) echo "IOS_BUILD_URL must be https"; exit 1 ;; esac
+          mkdir -p app && curl -fsSL "$IOS_BUILD_URL" | tar xz -C app
+          find app -maxdepth 2 -name '*.app' -type d
+      - name: Tools (AXe, Pillow, Claude Code)
+        script: |
+          brew install -q cameroncooke/axe/axe
+          python3 -m pip install -q --break-system-packages pillow || python3 -m pip install -q pillow
+          npm install -g --silent @anthropic-ai/claude-code
+      - name: Simulator
+        script: |
+          export RUNNER_TEMP="$CM_BUILD_DIR/tmp"; mkdir -p "$RUNNER_TEMP"
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+          python3 scripts/ios/create_sim.py "$SIMULATOR" "$IOS_MAJOR" | tee "$RUNNER_TEMP/sim.env"
+          cat "$RUNNER_TEMP/sim.env" >> "$CM_ENV"
+          UDID=$(grep '^UDID=' "$RUNNER_TEMP/sim.env" | cut -d= -f2)
+          xcrun simctl boot "$UDID" && xcrun simctl bootstatus "$UDID" -b >/dev/null
+          d() { xcrun simctl spawn "$UDID" defaults write "$@"; }
+          L="${LOCALE:-en-US}"
+          d -g AppleLanguages -array "$L"; d -g AppleLocale -string "${L/-/_}"
+          d -g AppleKeyboards -array "en_US@sw=QWERTY;hw=US"
+          d com.apple.Preferences KeyboardLastUsed -string "en_US@sw=QWERTY;hw=US"
+          for k in KeyboardAutocapitalization KeyboardAutocorrection KeyboardPrediction KeyboardCheckSpelling; do d com.apple.Preferences $k -bool NO; done
+          for k in DidShowContinuousPathIntroduction KeyboardDidShowProductivityTutorial DidShowGestureKeyboardIntroduction; do
+            d com.apple.Preferences $k -bool YES; d com.apple.keyboard.preferences $k -bool YES
+          done
+          xcrun simctl shutdown "$UDID" && xcrun simctl boot "$UDID" && xcrun simctl bootstatus "$UDID" -b >/dev/null
+      - name: Agent
+        ignore_failure: true
+        script: |
+          export RUNNER_TEMP="$CM_BUILD_DIR/tmp"
+          export GITHUB_ACTIONS=true
+          bash scripts/ios/run_agent.sh
+      - name: Encrypt results
+        script: |
+          git checkout -- scripts results_public.pem
+          bash scripts/encrypt_results.sh "$PERSONA"
+          cd results.enc && zip -qr "../results-$PERSONA.zip" .
+    artifacts:
+      - results-*.zip

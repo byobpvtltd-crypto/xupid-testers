@@ -1,0 +1,42 @@
+# iPhone testers on Codemagic's Mac (no GitHub macOS queue). This job runs on Ubuntu:
+# it copies the keys into Codemagic's encrypted variable group "testers", starts one
+# Codemagic build of codemagic.yaml's ios-testers per persona, waits, and uploads each
+# persona's encrypted results here as results-<persona> (same format as agent-testers).
+# Needs the CODEMAGIC_API_TOKEN secret (Codemagic > Teams > Personal account > Integrations > Codemagic API).
+name: iPhone testers (Codemagic)
+on:
+  workflow_dispatch:
+    inputs:
+      ios_personas: { description: "iOS personas, comma-separated", default: "priya,noah" }
+      ios_build_url: { description: "https URL of the EAS simulator build (.tar.gz)", required: true }
+      app_id: { description: Bundle id, default: "in.xupid.app" }
+      brief: { description: Brief file, default: "briefs/xupid.md" }
+      model: { description: Model, default: "anthropic/claude-sonnet-5.6" }
+      llm_base_url: { description: LLM base URL, default: "https://openrouter.ai/api" }
+      block_hosts: { description: Hosts to block, default: "" }
+permissions: { contents: read }
+jobs:
+  codemagic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - name: Start, wait, collect
+        env:
+          CM_TOKEN: ${{ secrets.CODEMAGIC_API_TOKEN }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          TEST_ACCOUNT: ${{ secrets.TEST_ACCOUNT }}
+          PERSONAS: ${{ inputs.ios_personas }}
+          IOS_BUILD_URL: ${{ inputs.ios_build_url }}
+          APP_ID: ${{ inputs.app_id }}
+          BRIEF: ${{ inputs.brief }}
+          MODEL: ${{ inputs.model }}
+          LLM_BASE_URL: ${{ inputs.llm_base_url }}
+          BLOCK_HOSTS: ${{ inputs.block_hosts }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
+        run: python3 scripts/codemagic_run.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: results-codemagic, path: cm-results/, retention-days: 14, if-no-files-found: warn }
