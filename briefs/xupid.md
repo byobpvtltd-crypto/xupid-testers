@@ -7,6 +7,9 @@ chatting, then the app introduces you to matches. This build talks to the LIVE s
 - If it asks to create an account, use first name "Tester" and the invite code in
   test_account.md, and tick both boxes.
 - Don't send messages that could upset real people, and don't report or block anyone.
+- This account is also the App Store review account: in Matches, look at the introduction
+  but do NOT say yes or no to it. In Chats, open the chat and look, but do NOT send anything
+  there. Chatting with the bestie on Talk is fine.
 
 The test account is already signed up (profile and a photo are done). After signing in you
 should land in the app; if a short intro or a photo-swiping screen shows first, go through it.
@@ -15,8 +18,8 @@ Cover, in this order, noting anything broken, confusing or ugly:
 2. Talk: send 4-5 short, friendly messages to the bestie and read its replies. Check your
    message shows one grey tick, then two pink ticks with typing dots, then a reply. Try a GIF
    from the sticker button. Judge: does the bestie feel fun and human, or dry?
-3. Identity tab: is it clear what to do? Does "Talk to bestie" open the chat?
-4. Matches and Chats tabs: is it clear what's happening when there are no matches yet?
+3. Identity tab: are the badges clear and appealing? If it's locked, does "Talk to bestie" open the chat?
+4. Matches and Chats tabs: is what you see clear (an introduction, a chat)? Look only, see above.
 5. Account tab and Edit profile: change your city with the city search (type a few letters,
    pick from the list) and one other answer, and save.
 6. Close and reopen the app once: are you still signed in, on the same tab?
