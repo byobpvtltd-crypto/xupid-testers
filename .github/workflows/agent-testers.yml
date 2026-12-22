@@ -215,8 +215,9 @@ jobs:
         with: { node-version: 20 }
       - uses: actions/setup-java@v4   # Kotlin Multiplatform builds call Gradle from Xcode
         with: { distribution: temurin, java-version: "17" }
-      - name: Latest Xcode
-        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+      - name: Latest Xcode (or the XCODE_APP repo variable)
+        env: { XCODE_APP: "${{ vars.XCODE_APP }}" }
+        run: sudo xcode-select -s "${XCODE_APP:-$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)}"
       - uses: actions/cache@v4
         with:
           path: |
@@ -432,8 +433,9 @@ jobs:
         run: |
           openssl enc -d -aes-256-cbc -pbkdf2 -in app-ios.tgz.enc -out app-ios.tgz -pass env:ARTIFACT_PASSPHRASE
           mkdir -p app && tar xzf app-ios.tgz -C app
-      - name: Latest Xcode
-        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+      - name: Latest Xcode (or the XCODE_APP repo variable)
+        env: { XCODE_APP: "${{ vars.XCODE_APP }}" }
+        run: sudo xcode-select -s "${XCODE_APP:-$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)}"
       - name: Tools (AXe, Pillow, Claude Code)
         run: |
           brew install -q cameroncooke/axe/axe
