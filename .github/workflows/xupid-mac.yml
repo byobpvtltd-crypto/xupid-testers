@@ -14,6 +14,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
+      # The live bestie may share this account: never start a test that could empty it.
+      # Public log: enough or not, never the amount.
+      - name: Enough AI credit for a test
+        env: { K: "${{ secrets.LLM_API_KEY }}" }
+        run: |
+          LEFT=$(curl -fsS -H "Authorization: Bearer $K" https://openrouter.ai/api/v1/credits | jq '.data.total_credits - .data.total_usage')
+          jq -ne --argjson l "$LEFT" '$l >= 8' >/dev/null && echo "AI credit: enough" || { echo "::error::AI credit: too low for a test"; exit 1; }
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
       - uses: actions/checkout@v4
