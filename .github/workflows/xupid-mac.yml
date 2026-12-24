@@ -64,7 +64,7 @@ jobs:
 
   github:
     needs: [plan, build]
-    if: ${{ !cancelled() && inputs.where == 'github' && needs.plan.result == 'success' && needs.build.result != 'failure' }}
+    if: ${{ !cancelled() && inputs.where == 'github' && needs.plan.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
     runs-on: macos-15
     timeout-minutes: 100
     strategy:
@@ -115,7 +115,7 @@ jobs:
 
   codemagic:
     needs: [plan, build]
-    if: ${{ !cancelled() && inputs.where == 'codemagic' && needs.plan.result == 'success' && needs.build.result != 'failure' }}
+    if: ${{ !cancelled() && inputs.where == 'codemagic' && needs.plan.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
