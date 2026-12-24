@@ -53,3 +53,41 @@ workflows:
           cd results.enc && zip -qr "../results-$PERSONA.zip" .
     artifacts:
       - results-*.zip
+
+  # Started by .github/workflows/xupid-mac.yml (where=codemagic): the app and its own backend
+  xupid-release:
+    name: Xupid release test
+    instance_type: mac_mini_m2
+    max_build_duration: 100
+    environment:
+      xcode: 26.2
+      groups:
+        - testers
+    scripts:
+      - name: App and backend
+        script: |
+          case "$BUNDLE_URL" in https://api.github.com/*) ;; *) echo "BUNDLE_URL must be GitHub's"; exit 1 ;; esac
+          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -o cm-bundle.zip "$BUNDLE_URL"
+          unzip -q cm-bundle.zip && rm cm-bundle.zip && bash scripts/xupid_unpack.sh
+      - name: Tools
+        script: |
+          brew install -q cameroncooke/axe/axe uv
+          python3 -m pip install -q --break-system-packages pillow || python3 -m pip install -q pillow
+          npm install -g --silent @anthropic-ai/claude-code
+      - name: Simulator
+        script: |
+          export RUNNER_TEMP="$CM_BUILD_DIR/tmp"; mkdir -p "$RUNNER_TEMP"
+          bash scripts/xupid_sim.sh "$CM_ENV"
+      - name: Test
+        ignore_failure: true
+        script: |
+          export RUNNER_TEMP="$CM_BUILD_DIR/tmp" GITHUB_ACTIONS=true
+          unset GH_TOKEN BUNDLE_PASS
+          bash scripts/xupid_test.sh
+      - name: Encrypt results
+        script: |
+          git checkout -- scripts results_public.pem
+          bash scripts/encrypt_results.sh "$PERSONA"
+          cd results.enc && zip -qr "../results-$PERSONA.zip" .
+    artifacts:
+      - results-*.zip

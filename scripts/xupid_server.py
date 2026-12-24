@@ -1,0 +1,44 @@
+"""Xupid's own backend on the test Mac, with made-up members only: nothing here reaches the
+live server. Run from the server/ folder of the app's source.
+  python xupid_server.py api | worker
+Settings follow the live server (open sign-up, no city limits). Every login code is 777777,
+only in this script. The 10 PM question opens at noon so testers always find it."""
+import os
+import runpy
+import sys
+from types import SimpleNamespace
+
+DATA = os.environ["XUPID_TEST_DATA"]
+os.makedirs(os.path.join(DATA, "uploads"), exist_ok=True)
+for name in ("TEST_ACCOUNT", "GH_TOKEN", "BUNDLE_PASS"):   # not the backend's business
+    os.environ.pop(name, None)
+os.environ.update({
+    "XUPID_ENV": "dev", "XUPID_DB": os.path.join(DATA, "xupid.db"),
+    "UPLOAD_DIR": os.path.join(DATA, "uploads"), "PUBLIC_BASE_URL": "http://localhost:8000",
+    "SMS_BACKEND": "console", "EMAIL_BACKEND": "console",
+    "SIGNUP_MODE": "open", "LAUNCH_CITIES": "", "LAUNCH_AREAS": "[]", "LOCATION_REQUIRED": "false",
+    "PHOTO_REVEAL": "match", "NIGHTLY_HOUR": "12",
+    "LLM_BASE_URL": "https://openrouter.ai/api/v1",
+    "LLM_MODEL": "deepseek/deepseek-v4.1-flash-1017", "LLM_MODEL_EXTRACT": "tencent/hy4-flash",
+    "LLM_MODEL_CHAT": "meta/muse-ember-1.1", "LLM_MODEL_BRIEF": "deepseek/deepseek-v4.1-flash-1017",
+    "LLM_MODEL_JUDGE": "deepseek/deepseek-v4.1-flash-1017", "LLM_MODEL_JUDGE_ALT": "tencent/hy4-flash",
+    "LLM_REASONING_EXTRACT": "none", "LLM_REASONING_CHAT": "minimal", "LLM_MAX_TOKENS_CHAT": "1500",
+    "LLM_REASONING_BRIEF": "none", "LLM_REASONING_JUDGE": "low", "LLM_BUDGET_USD": "3",
+})
+sys.path.insert(0, os.getcwd())
+
+if sys.argv[1:] == ["worker"]:
+    runpy.run_module("app.workers.match_worker", run_name="__main__")
+    sys.exit(0)
+
+from app import config, phone  # noqa: E402
+from app.main import app  # noqa: E402
+from fastapi.staticfiles import StaticFiles  # noqa: E402
+
+assert config.SMS_BACKEND == "console" and not config.IS_PROD
+phone.secrets = SimpleNamespace(randbelow=lambda _n: 777777)
+for sub in ("taste", "legal"):
+    app.mount(f"/{sub}", StaticFiles(directory=os.path.join("..", "client", "public", sub)), name=sub)
+
+import uvicorn  # noqa: E402
+uvicorn.run(app, host="127.0.0.1", port=8000)

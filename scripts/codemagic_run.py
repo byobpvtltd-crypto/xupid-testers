@@ -18,6 +18,10 @@ def call(method, url, body=None):
         sys.exit(f"{method} {url.split('?')[0]} -> {e.code}: {e.read()[:300]!r}")
 
 
+def names(var):
+    return [k for k in os.environ.get(var, "").split(",") if k]
+
+
 def app_id():
     repo = os.environ["REPO"]
     apps = call("GET", f"{API}/user/apps").get("data", [])
@@ -37,7 +41,8 @@ def fill_group(app):
     g = call("POST", f"{API}/apps/{app}/variable-groups", {"name": "testers"})["data"]
     call("POST", f"{API}/variable-groups/{g['id']}/variables", {"secure": True, "variables": [
         {"name": "LLM_API_KEY", "value": os.environ["LLM_API_KEY"]},
-        {"name": "TEST_ACCOUNT", "value": os.environ["TEST_ACCOUNT"]}]})
+        {"name": "TEST_ACCOUNT", "value": os.environ["TEST_ACCOUNT"]},
+        *({"name": k, "value": os.environ[k]} for k in names("EXTRA_KEYS"))]})
     print("Keys stored in Codemagic (encrypted group 'testers')")
 
 
@@ -50,14 +55,14 @@ def rows():
 def main():
     app = app_id()
     fill_group(app)
-    common = {k: os.environ.get(k, "") for k in ("IOS_BUILD_URL", "APP_ID", "BRIEF", "MODEL", "LLM_BASE_URL", "BLOCK_HOSTS")}
+    common = {k: os.environ.get(k, "") for k in ("IOS_BUILD_URL", "APP_ID", "BRIEF", "MODEL", "LLM_BASE_URL", "BLOCK_HOSTS", *names("EXTRA_VARS"))}
     builds = {}
     for r in rows():
         v = {**common, "PERSONA": r["persona"], "SIMULATOR": r["simulator"], "IOS_MAJOR": r["ios"],
              "TEXT_SIZE": r["text_size"], "THEME": r["theme"], "LOCALE": r["locale"], "GEO": r["geo"],
              "INCREASE_CONTRAST": r["increase_contrast"], "REDUCE_MOTION": r["reduce_motion"],
              "COLOR_FILTER": r["color_filter"]}
-        b = call("POST", f"{API}/apps/{app}/builds", {"workflow_id": "ios-testers", "branch": os.environ["BRANCH"],
+        b = call("POST", f"{API}/apps/{app}/builds", {"workflow_id": os.environ.get("WORKFLOW_ID", "ios-testers"), "branch": os.environ["BRANCH"],
                                                        "environment": {"variables": v, "groups": ["testers"]}})
         bid = (b.get("data") or b).get("id") or (b.get("data") or b).get("build_id") or b.get("buildId")
         builds[r["persona"]] = bid
