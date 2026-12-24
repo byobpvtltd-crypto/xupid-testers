@@ -57,24 +57,30 @@ def main():
     fill_group(app)
     common = {k: os.environ.get(k, "") for k in ("IOS_BUILD_URL", "APP_ID", "BRIEF", "MODEL", "LLM_BASE_URL", "BLOCK_HOSTS", *names("EXTRA_VARS"))}
     builds = {}
-    for r in rows():
-        v = {**common, "PERSONA": r["persona"], "SIMULATOR": r["simulator"], "IOS_MAJOR": r["ios"],
-             "TEXT_SIZE": r["text_size"], "THEME": r["theme"], "LOCALE": r["locale"], "GEO": r["geo"],
-             "INCREASE_CONTRAST": r["increase_contrast"], "REDUCE_MOTION": r["reduce_motion"],
-             "COLOR_FILTER": r["color_filter"]}
+    if os.environ.get("ONE_BUILD"):   # every persona on one Mac, one after the other
+        jobs = [("xupid", {**common, "ROWS": json.dumps(rows())})]
+    else:
+        jobs = [(r["persona"], {**common, "PERSONA": r["persona"], "SIMULATOR": r["simulator"], "IOS_MAJOR": r["ios"],
+                 "TEXT_SIZE": r["text_size"], "THEME": r["theme"], "LOCALE": r["locale"], "GEO": r["geo"],
+                 "INCREASE_CONTRAST": r["increase_contrast"], "REDUCE_MOTION": r["reduce_motion"],
+                 "COLOR_FILTER": r["color_filter"]}) for r in rows()]
+    for name, v in jobs:
         b = call("POST", f"{API}/apps/{app}/builds", {"workflow_id": os.environ.get("WORKFLOW_ID", "ios-testers"), "branch": os.environ["BRANCH"],
                                                        "environment": {"variables": v, "groups": ["testers"]}})
         bid = (b.get("data") or b).get("id") or (b.get("data") or b).get("build_id") or b.get("buildId")
-        builds[r["persona"]] = bid
-        print(f"{r['persona']}: https://codemagic.io/app/{app}/build/{bid}")
+        builds[name] = bid
+        print(f"{name}: https://codemagic.io/app/{app}/build/{bid}")
     os.makedirs("cm-results", exist_ok=True)
-    pending = dict(builds)
+    pending, seen = dict(builds), {}
     while pending:
         time.sleep(60)
         for p, bid in list(pending.items()):
             d = call("GET", f"{API}/builds/{bid}")
             d = d.get("data") or d
             st = d.get("status")
+            if seen.get(p) != st:
+                seen[p] = st
+                print(f"{p}: {st}")
             if st in ("finished", "failed", "canceled", "timeout", "skipped"):
                 print(f"{p}: {st}")
                 for a in d.get("artifacts") or []:

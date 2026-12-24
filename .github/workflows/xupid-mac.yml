@@ -1,36 +1,18 @@
-# Xupid before a release: builds the app and tests it against its own backend on the same
-# Mac (made-up members, nothing live). where=github: on GitHub's Macs. where=codemagic: on
-# Codemagic's, with the app a GitHub run built (bundle_run).
+# Xupid before a release, on Codemagic's Mac: builds the app and tests it against its own
+# backend on the same Mac (made-up members, nothing live). This job only packs the source
+# (encrypted), starts Codemagic and collects the encrypted results.
 name: Xupid Mac test
 on:
   workflow_dispatch:
     inputs:
-      where: { description: Which Macs, type: choice, options: [github, codemagic], default: github }
       ref: { description: "Commit or branch of the app", default: dev }
-      bundle_run: { description: "Run id whose build to reuse (empty = build now)", default: "" }
       personas: { description: iOS personas, default: "priya,noah" }
       model: { description: Tester model, default: "anthropic/claude-sonnet-5.6" }
 permissions: { contents: read, actions: read }
-env:
-  ACCOUNT: |
-    Login code for every number: 777777
-    new person: priya uses 90000 02001, noah uses 90000 02002
-    existing member: priya uses 90000 01001, noah uses 90000 01002
 jobs:
-  plan:
+  codemagic:
     runs-on: ubuntu-latest
-    outputs: { ios: "${{ steps.m.outputs.ios }}" }
-    steps:
-      - uses: actions/checkout@v4
-        with: { persist-credentials: false }
-      - id: m
-        env: { PERSONAS: "${{ inputs.personas }}" }
-        run: PLATFORM=ios python3 scripts/matrix.py >> "$GITHUB_OUTPUT"
-
-  build:
-    if: inputs.bundle_run == ''
-    runs-on: macos-26
-    timeout-minutes: 90
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
@@ -41,94 +23,12 @@ jobs:
           ssh-key: ${{ secrets.SOURCE_REPO_SSH_KEY }}
           path: src
           persist-credentials: false
-      - name: Pack the backend first, before the app's build tools run
-        run: tar czf "$RUNNER_TEMP/backend.tgz" -C src server client/public && git -C src rev-parse --short HEAD
-      - uses: actions/setup-node@v4
-        with: { node-version: 22 }
-      - name: Build the simulator app
-        env: { EXPO_PUBLIC_API_URL: "http://localhost:8000", EXPO_PUBLIC_WEB_URL: "http://localhost:8000", EXPO_NO_TELEMETRY: "1" }
-        run: bash scripts/build/ios.sh src/mobile expo
-      - name: Encrypt app and backend
-        env: { ARTIFACT_PASSPHRASE: "${{ secrets.ARTIFACT_PASSPHRASE }}" }
-        run: |
-          mkdir -p out bundle && mv app-ios.tgz "$RUNNER_TEMP/backend.tgz" bundle/
-          tar cf bundle.tar -C bundle .
-          openssl enc -aes-256-cbc -pbkdf2 -salt -in bundle.tar -out out/bundle.enc -pass env:ARTIFACT_PASSPHRASE
-      - uses: actions/upload-artifact@v4
-        with: { name: bundle, path: out/, retention-days: 3 }
-      - if: always()
-        run: git checkout -- scripts results_public.pem && bash scripts/encrypt_results.sh build-log-ios
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: build-log-ios, path: results.enc/, retention-days: 7 }
-
-  github:
-    needs: [plan, build]
-    if: ${{ !cancelled() && inputs.where == 'github' && needs.plan.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
-    runs-on: macos-15
-    timeout-minutes: 100
-    strategy:
-      fail-fast: false
-      matrix: { include: "${{ fromJSON(needs.plan.outputs.ios) }}" }
-    env: { XCODE_APP: "${{ vars.XCODE_APP }}" }
-    steps:
-      - uses: actions/checkout@v4
-        with: { persist-credentials: false }
-      - uses: actions/download-artifact@v4
-        with: { name: bundle, run-id: "${{ inputs.bundle_run || github.run_id }}", github-token: "${{ github.token }}" }
-      - name: Unpack
-        env: { BUNDLE_PASS: "${{ secrets.ARTIFACT_PASSPHRASE }}" }
-        run: bash scripts/xupid_unpack.sh
-      - name: Tools
-        run: |
-          sudo xcode-select -s "${XCODE_APP:-/Applications/Xcode_26.2.app}"
-          brew install -q cameroncooke/axe/axe uv
-          python3 -m pip install -q --break-system-packages pillow
-          npm install -g --silent @anthropic-ai/claude-code
-      - name: Simulator
-        env: { SIMULATOR: "${{ matrix.simulator }}", IOS_MAJOR: "${{ matrix.ios }}", LOCALE: "${{ matrix.locale }}" }
-        run: bash scripts/xupid_sim.sh "$GITHUB_ENV"
-      - name: Test
-        env:
-          PERSONA: ${{ matrix.persona }}
-          DEVICE: ${{ matrix.device }}
-          TEXT_SIZE: ${{ matrix.text_size }}
-          THEME: ${{ matrix.theme }}
-          LOCALE: ${{ matrix.locale }}
-          GEO: ${{ matrix.geo }}
-          APP_ID: com.xupid.app
-          BRIEF: briefs/xupid-release.md
-          MODEL: ${{ inputs.model }}
-          LLM_BASE_URL: https://openrouter.ai/api
-          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
-          MAX_BUDGET_USD: ${{ vars.MAX_BUDGET_USD }}
-          LOOP_LIMIT: ${{ vars.LOOP_LIMIT }}
-          BLOCK_HOSTS: ""
-          TEST_ACCOUNT: ${{ env.ACCOUNT }}
-        run: bash scripts/xupid_test.sh
-      - name: Encrypt results
-        if: always()
-        run: git checkout -- scripts results_public.pem && bash scripts/encrypt_results.sh "${{ matrix.persona }}"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: "results-${{ matrix.persona }}", path: results.enc/, retention-days: 14 }
-
-  codemagic:
-    needs: [plan, build]
-    if: ${{ !cancelled() && inputs.where == 'codemagic' && needs.plan.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 180
-    steps:
-      - uses: actions/checkout@v4
-        with: { persist-credentials: false }
-      - uses: actions/download-artifact@v4
-        with: { name: bundle, run-id: "${{ inputs.bundle_run || github.run_id }}", github-token: "${{ github.token }}" }
-      - name: Lock the bundle again with a password for this run only
-        env: { ARTIFACT_PASSPHRASE: "${{ secrets.ARTIFACT_PASSPHRASE }}" }
+      - name: Pack the source, locked with a password for this run only
         run: |
           PASS=$(openssl rand -hex 32); echo "::add-mask::$PASS"; echo "BUNDLE_PASS=$PASS" >> "$GITHUB_ENV"
-          mkdir cm && openssl enc -d -aes-256-cbc -pbkdf2 -in bundle.enc -pass env:ARTIFACT_PASSPHRASE \
+          mkdir cm && tar czf - -C src mobile server client/public \
             | BUNDLE_PASS="$PASS" openssl enc -aes-256-cbc -pbkdf2 -salt -out cm/bundle.enc -pass env:BUNDLE_PASS
+          git -C src rev-parse --short HEAD
       - uses: actions/upload-artifact@v4
         id: up
         with: { name: cm-bundle, path: cm/, retention-days: 1 }
@@ -136,10 +36,14 @@ jobs:
         env:
           CM_TOKEN: ${{ secrets.CODEMAGIC_API_TOKEN }}
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
-          TEST_ACCOUNT: ${{ env.ACCOUNT }}
+          TEST_ACCOUNT: |
+            Login code for every number: 777777
+            new person: priya uses 90000 02001, noah uses 90000 02002
+            existing member: priya uses 90000 01001, noah uses 90000 01002
           GH_TOKEN: ${{ github.token }}   # this job's own token: read-only, ends with the job
           BUNDLE_URL: https://api.github.com/repos/${{ github.repository }}/actions/artifacts/${{ steps.up.outputs.artifact-id }}/zip
           WORKFLOW_ID: xupid-release
+          ONE_BUILD: "1"
           EXTRA_KEYS: GH_TOKEN,BUNDLE_PASS
           EXTRA_VARS: BUNDLE_URL
           PERSONAS: ${{ inputs.personas }}

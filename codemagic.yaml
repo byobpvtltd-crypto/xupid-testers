@@ -54,40 +54,48 @@ workflows:
     artifacts:
       - results-*.zip
 
-  # Started by .github/workflows/xupid-mac.yml (where=codemagic): the app and its own backend
+  # Started by .github/workflows/xupid-mac.yml: builds Xupid, then each persona in ROWS uses it
+  # against its own backend on this Mac (made-up members)
   xupid-release:
     name: Xupid release test
     instance_type: mac_mini_m2
-    max_build_duration: 100
+    max_build_duration: 120
     environment:
-      xcode: 26.2
+      xcode: 26.6
+      node: 22
       groups:
         - testers
     scripts:
-      - name: App and backend
+      - name: Source
         script: |
           case "$BUNDLE_URL" in https://api.github.com/*) ;; *) echo "BUNDLE_URL must be GitHub's"; exit 1 ;; esac
-          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -o cm-bundle.zip "$BUNDLE_URL"
-          unzip -q cm-bundle.zip && rm cm-bundle.zip && bash scripts/xupid_unpack.sh
-      - name: Tools
+          mkdir -p "$CM_BUILD_DIR/tmp" src backend
+          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -o cm.zip "$BUNDLE_URL"
+          unzip -q cm.zip && rm cm.zip
+          openssl enc -d -aes-256-cbc -pbkdf2 -in bundle.enc -pass env:BUNDLE_PASS | tar xzf - -C src
+          rm bundle.enc && mv src/server src/client backend/
+      - name: Build the simulator app
         script: |
-          brew install -q cameroncooke/axe/axe uv
-          python3 -m pip install -q --break-system-packages pillow || python3 -m pip install -q pillow
-          npm install -g --silent @anthropic-ai/claude-code
-      - name: Simulator
-        script: |
-          export RUNNER_TEMP="$CM_BUILD_DIR/tmp"; mkdir -p "$RUNNER_TEMP"
-          bash scripts/xupid_sim.sh "$CM_ENV"
+          export RUNNER_TEMP="$CM_BUILD_DIR/tmp" GITHUB_WORKSPACE="$PWD"
+          export EXPO_PUBLIC_API_URL=http://localhost:8000 EXPO_PUBLIC_WEB_URL=http://localhost:8000 EXPO_NO_TELEMETRY=1
+          env -u LLM_API_KEY -u GH_TOKEN -u BUNDLE_PASS bash scripts/build/ios.sh src/mobile expo && touch "$RUNNER_TEMP/built"
+          mkdir -p app && tar xzf app-ios.tgz -C app
+        ignore_failure: true
       - name: Test
         ignore_failure: true
         script: |
           export RUNNER_TEMP="$CM_BUILD_DIR/tmp" GITHUB_ACTIONS=true
           unset GH_TOKEN BUNDLE_PASS
-          bash scripts/xupid_test.sh
+          [ -f "$RUNNER_TEMP/built" ] || { echo "No app: build failed"; exit 1; }
+          git checkout -- scripts results_public.pem
+          brew install -q cameroncooke/axe/axe uv
+          python3 -m pip install -q --break-system-packages pillow || python3 -m pip install -q pillow
+          npm install -g --silent @anthropic-ai/claude-code
+          bash scripts/xupid_all.sh
       - name: Encrypt results
         script: |
           git checkout -- scripts results_public.pem
-          bash scripts/encrypt_results.sh "$PERSONA"
-          cd results.enc && zip -qr "../results-$PERSONA.zip" .
+          bash scripts/encrypt_results.sh xupid
+          cd results.enc && zip -qr "../results-xupid.zip" .
     artifacts:
       - results-*.zip
