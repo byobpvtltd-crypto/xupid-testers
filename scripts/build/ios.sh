@@ -27,7 +27,7 @@ print(base if base in sc else sc[0])" "$c")}
   echo "Scheme: $s"
   q xcodebuild "$@" -scheme "$s" -configuration "${IOS_CONFIGURATION:-Release}" -sdk iphonesimulator \
     -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" \
-    EXCLUDED_ARCHS=x86_64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO ${BUILD_ARGV[@]+"${BUILD_ARGV[@]}"} build || fail
+    EXCLUDED_ARCHS=x86_64 ONLY_ACTIVE_ARCH=YES ${SIM_SIGNING:-CODE_SIGNING_ALLOWED=NO} ${BUILD_ARGV[@]+"${BUILD_ARGV[@]}"} build || fail
   OUT=$(find "$RUNNER_TEMP/dd/Build/Products" -maxdepth 2 -path '*iphonesimulator/*.app' -not -name '*Tests*' | head -1)
 }
 

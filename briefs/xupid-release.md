@@ -5,6 +5,10 @@ chatting, then the app introduces you to matches. This phone talks to a PRIVATE 
 server with made-up members, so nobody real is involved: use every button freely.
 Any login code is 777777 (type it in the code box; nothing is really sent).
 
+Login code and birthday boxes: tap the first box once, then type everything in one go with
+`python3 scripts/ios/type.py --keys "15061998"` (day, month, year; the cursor moves on by
+itself). The normal way of typing erases first, which moves the cursor there.
+
 The one question that matters: does the app run without bugs? Watch for crashes, blank or
 frozen screens, endless spinners, error messages, buttons that do nothing, text hidden by
 the keyboard or cut off, doubled messages, wrong order, jumps, slow screens (over 5 seconds).

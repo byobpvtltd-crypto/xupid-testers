@@ -1,6 +1,8 @@
 """Replaces the focused field's content on the iOS simulator. The text is
 pasted (simulator pasteboard + Cmd+V), so accents and symbols survive and iOS
-autocorrect cannot change it. Usage: python3 scripts/ios/type.py "text" """
+autocorrect cannot change it. Usage: python3 scripts/ios/type.py "text"
+--keys: key by key like a person, nothing erased first (code and date boxes, where
+backspace in an empty box jumps to the one before)."""
 import os, subprocess, sys, unicodedata
 
 
@@ -23,5 +25,17 @@ def type_text(text, udid, run=subprocess.run):
     return r.returncode
 
 
+def type_keys(text, udid, run=subprocess.run):
+    for ch in text:
+        r = run(["axe", "type", "--udid", udid, "--", ch], capture_output=True, text=True)
+        if r.returncode:
+            print("failed: " + (r.stderr or r.stdout or "")[-300:])
+            return r.returncode
+    print("typed: check it on the next screenshot")
+    return 0
+
+
 if __name__ == "__main__":
+    if sys.argv[1] == "--keys":
+        sys.exit(type_keys(sys.argv[2], os.environ["UDID"]))
     type_text(sys.argv[1], os.environ["UDID"])

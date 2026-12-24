@@ -78,6 +78,8 @@ workflows:
         script: |
           export RUNNER_TEMP="$CM_BUILD_DIR/tmp" GITHUB_WORKSPACE="$PWD"
           export EXPO_PUBLIC_API_URL=http://localhost:8000 EXPO_PUBLIC_WEB_URL=http://localhost:8000 EXPO_NO_TELEMETRY=1
+          # Signed for the simulator: without it the Keychain refuses every save, so no sign-in is kept
+          export SIM_SIGNING="CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=-"
           env -u LLM_API_KEY -u GH_TOKEN -u BUNDLE_PASS bash scripts/build/ios.sh src/mobile expo && touch "$RUNNER_TEMP/built"
           mkdir -p app && tar xzf app-ios.tgz -C app
         ignore_failure: true
