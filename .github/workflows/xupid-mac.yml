@@ -8,6 +8,7 @@ on:
       ref: { description: "Commit or branch of the app", default: dev }
       personas: { description: iOS personas, default: "priya,noah" }
       model: { description: Tester model, default: "anthropic/claude-sonnet-5.6" }
+      budget: { description: "Most each tester may spend, USD", default: "0.70" }
 permissions: { contents: read, actions: read }
 jobs:
   codemagic:
@@ -20,7 +21,7 @@ jobs:
         env: { K: "${{ secrets.LLM_API_KEY }}" }
         run: |
           LEFT=$(curl -fsS -H "Authorization: Bearer $K" https://openrouter.ai/api/v1/credits | jq '.data.total_credits - .data.total_usage')
-          jq -ne --argjson l "$LEFT" '$l >= 8' >/dev/null && echo "AI credit: enough" || { echo "::error::AI credit: too low for a test"; exit 1; }
+          jq -ne --argjson l "$LEFT" '$l >= 1.8' >/dev/null && echo "AI credit: enough" || { echo "::error::AI credit: too low for a test"; exit 1; }
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
       - uses: actions/checkout@v4
@@ -52,7 +53,9 @@ jobs:
           WORKFLOW_ID: xupid-release
           ONE_BUILD: "1"
           EXTRA_KEYS: GH_TOKEN,BUNDLE_PASS
-          EXTRA_VARS: BUNDLE_URL
+          EXTRA_VARS: BUNDLE_URL,MAX_BUDGET_USD,CLAUDE_CODE_MAX_OUTPUT_TOKENS
+          MAX_BUDGET_USD: ${{ inputs.budget }}
+          CLAUDE_CODE_MAX_OUTPUT_TOKENS: "8000"   # OpenRouter holds credit for the whole allowance
           PERSONAS: ${{ inputs.personas }}
           APP_ID: com.xupid.app
           BRIEF: briefs/xupid-release.md

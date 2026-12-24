@@ -36,6 +36,10 @@ Sign in with "existing member" from test_account.md, code 777777.
 5. Account: open Privacy and Terms, come back. Open delete account, read it, cancel.
 6. Put the app away and relaunch it.
 
+Your session can end without warning when its budget is used up. So write both report files
+right after Part 1's step 2, and update them after every later step: list what worked, what
+broke and what you haven't reached. Don't stop to polish them.
+
 You may use up to 90 actions here (this replaces the budget below). Report ONLY what you
 saw. For each issue say whether it happened again when you repeated it. Do not report: login
 codes not arriving, stock-photo quality, or that the members look made up.
