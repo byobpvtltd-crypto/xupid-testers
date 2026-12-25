@@ -8,6 +8,7 @@ on:
       ref: { description: "Commit or branch of the app", default: dev }
       personas: { description: iOS personas, default: "priya,noah" }
       model: { description: Tester model, default: "anthropic/claude-sonnet-5.6" }
+      scripted: { description: "A fixed walk with stand-in replies: spends no AI credit", type: boolean, default: false }
       budget: { description: "Most each tester may spend, USD", default: "0.70" }
 permissions: { contents: read, actions: read }
 jobs:
@@ -18,6 +19,7 @@ jobs:
       # The live bestie may share this account: never start a test that could empty it.
       # Public log: enough or not, never the amount.
       - name: Enough AI credit for a test
+        if: ${{ !inputs.scripted }}
         env: { K: "${{ secrets.LLM_API_KEY }}" }
         run: |
           LEFT=$(curl -fsS -H "Authorization: Bearer $K" https://openrouter.ai/api/v1/credits | jq '.data.total_credits - .data.total_usage')
@@ -43,7 +45,8 @@ jobs:
       - name: Start, wait, collect
         env:
           CM_TOKEN: ${{ secrets.CODEMAGIC_API_TOKEN }}
-          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          LLM_API_KEY: ${{ inputs.scripted && 'none' || secrets.LLM_API_KEY }}
+          SCRIPTED: ${{ inputs.scripted && '1' || '' }}
           TEST_ACCOUNT: |
             Login code for every number: 777777
             new person: priya uses 90000 02001, noah uses 90000 02002
@@ -53,7 +56,7 @@ jobs:
           WORKFLOW_ID: xupid-release
           ONE_BUILD: "1"
           EXTRA_KEYS: GH_TOKEN,BUNDLE_PASS
-          EXTRA_VARS: BUNDLE_URL,MAX_BUDGET_USD,CLAUDE_CODE_MAX_OUTPUT_TOKENS
+          EXTRA_VARS: SCRIPTED,BUNDLE_URL,MAX_BUDGET_USD,CLAUDE_CODE_MAX_OUTPUT_TOKENS
           MAX_BUDGET_USD: ${{ inputs.budget }}
           CLAUDE_CODE_MAX_OUTPUT_TOKENS: "8000"   # OpenRouter holds credit for the whole allowance
           PERSONAS: ${{ inputs.personas }}

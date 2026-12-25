@@ -13,6 +13,7 @@ command -v uv >/dev/null || brew install -q uv >/dev/null 2>&1
 # seed_dev.py may stop at its last step (sample chat lines), after the members and matches exist
 grep -q '^Created 8 people' "$ROOT/results/server-setup.log" && grep -q 'matched Arjun' "$ROOT/results/server-setup.log" \
   || { echo "::error::sample members failed"; exit 1; }
+RELAY=""; [ -n "${SCRIPTED:-}" ] && { python3 scripts/xupid_relay.py > /dev/null 2>&1 & RELAY=$!; }
 ( cd backend/server && exec uv run --frozen python "$ROOT/scripts/xupid_server.py" api ) > "$SLOG" 2>&1 &
 API=$!
 ( cd backend/server && exec uv run --frozen python "$ROOT/scripts/xupid_server.py" worker ) > "$WLOG" 2>&1 &
@@ -36,5 +37,6 @@ CRASHES=$(find results/crashes -type f | wc -l | tr -d ' ')
 JSERR=$(grep -ciE 'RCTFatal|unhandled|TypeError|ReferenceError' results/app-js.log)
 S500=$(grep -cE '"status": ?5[0-9][0-9]|Traceback' "$SLOG")
 echo "RESULT $PERSONA: app crashes $CRASHES, app errors $JSERR, backend errors $S500, agent exit $CODE" | tee -a results/counts.txt
-kill "$API" "$WORKER" 2>/dev/null; wait "$API" "$WORKER" 2>/dev/null
+# shellcheck disable=SC2086  # RELAY is one word or none
+kill "$API" "$WORKER" $RELAY 2>/dev/null; wait "$API" "$WORKER" 2>/dev/null
 exit 0

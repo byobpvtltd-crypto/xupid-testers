@@ -1,0 +1,299 @@
+"""Xupid on the iPhone simulator without an AI tester: signs in, opens every tab and page,
+chats, relaunches, signs out, then signs up as a new person. Every step is a screenshot and a
+line in walk.txt (ok / FAIL, what was on screen). Usage: python3 scripts/ios/walk.py <dir>
+A step that fails is written down and the walk goes on."""
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from screen import _frame_rect, run, walk  # noqa: E402
+
+UDID, APP = os.environ["UDID"], os.environ["APP_ID"]
+OUT = Path(sys.argv[1])
+ALLOW = ["Allow While Using App", "Change to Always Allow", "Allow Full Access", "Allow All Photos", "Allow", "OK", "Continue"]
+BAD = re.compile(r"something went wrong|couldn.t|could not|can.t reach|no connection|try again|unexpected|undefined|\bNaN\b|\[object", re.I)
+results, count = [], 0
+
+
+def axe(*a):
+    return subprocess.run(["axe", *map(str, a), "--udid", UDID], capture_output=True, text=True, timeout=60)
+
+
+def els():
+    for _ in range(3):
+        try:
+            tree = json.loads(run("axe", "describe-ui", "--udid", UDID))
+        except (json.JSONDecodeError, subprocess.TimeoutExpired):
+            time.sleep(1)
+            continue
+        acc = []
+        walk(tree, acc)
+        root = tree[0] if isinstance(tree, list) and tree else tree
+        size = _frame_rect((root or {}).get("frame")) or (0, 0, 393, 852)
+        # icons are letters of a private font: not part of the name
+        seen = [(k, re.sub(r"^[\s,]+|[\ue000-\uf8ff\U000f0000-\U0010ffff]", "", label or value).strip(" ,"), _frame_rect(f)) for k, label, value, f in acc if k not in ("Application", "Window")]
+        return [e for e in seen if e[2]], size[2], size[3]
+    return [], 393, 852
+
+
+def find(want, field=False):
+    """The first element on screen whose whole label matches; buttons before plain text."""
+    found, w, h = els()
+    rx = re.compile(want, re.I)
+    hits = []
+    for kind, label, (x, y, ww, hh) in found:
+        cx, cy = x + ww / 2, y + hh / 2
+        if not (0 <= cx <= w and 0 <= cy <= h) or (field and "Field" not in kind and kind != "TextArea"):
+            continue
+        if field and not want or rx.fullmatch(label or ""):
+            hits.append((0 if kind in ("Button", "Link", "RadioButton", "CheckBox", "Switch") or field else 1, cx, cy, label))
+    return min(hits, key=lambda t: t[0]) if hits else None
+
+
+def wait(want, secs=12, field=False):
+    end = time.time() + secs
+    while True:
+        hit = find(want, field)
+        if hit or time.time() > end:
+            return hit
+        time.sleep(.7)
+
+
+def tap(want, secs=12, scroll=0, field=False):
+    hit = wait(want, secs, field)
+    for _ in range(scroll):
+        if hit:
+            break
+        swipe()
+        hit = wait(want, 1, field)
+    if not hit:
+        raise LookupError(f"not on screen: {want}")
+    axe("tap", "-x", round(hit[1]), "-y", round(hit[2]))
+    time.sleep(1)
+
+
+def swipe(down=True):
+    _, w, h = els()
+    a, b = (h * .7, h * .3) if down else (h * .3, h * .7)
+    axe("swipe", "--start-x", round(w / 2), "--start-y", round(a), "--end-x", round(w / 2), "--end-y", round(b), "--duration", "0.4")
+    time.sleep(.8)
+
+
+def keys(text):
+    for ch in text:
+        axe("type", ch)
+
+
+def write(text):
+    axe("type", text)
+    time.sleep(.6)
+
+
+def back():
+    hit = find(r"(go )?back|.*, back|close")
+    if hit:
+        axe("tap", "-x", round(hit[1]), "-y", round(hit[2]))
+    else:
+        _, w, h = els()
+        axe("gesture", "swipe-from-left-edge", "--screen-width", round(w), "--screen-height", round(h))
+    time.sleep(1.2)
+
+
+def running():
+    return APP in run("xcrun", "simctl", "spawn", UDID, "launchctl", "list")
+
+
+def popups(secs=20):
+    """The phone's own questions, each answered yes, until none has come for a while."""
+    end, seen = time.time() + secs, []
+    while time.time() < end:
+        found, *_ = els()
+        labels = {e[1] for e in found}
+        hit = next((a for a in ALLOW if a in labels), None)
+        if hit and any(re.search(r"Don.t Allow|Not to Track|Keep Only|Would Like|to access|Limit Access", x or "") for x in labels):
+            seen.append(hit)
+            shot(f"popup-{len(seen)}")
+            tap(re.escape(hit), 2)
+            end = max(end, time.time() + 7)
+        time.sleep(1)
+    return seen
+
+
+def shot(name):
+    global count
+    count += 1
+    raw = OUT / f"{count:03d}-{re.sub('[^a-z0-9]+', '-', name.lower())}.png"
+    run("xcrun", "simctl", "io", UDID, "screenshot", "--type=png", str(raw))
+    found, w, h = els()
+    text = [f"  {k} {label!r} x={x:.0f} y={y:.0f} w={ww:.0f} h={hh:.0f}" for k, label, (x, y, ww, hh) in found]
+    with open(OUT / "screens.txt", "a", encoding="utf-8") as f:
+        f.write(f"== {raw.name} {w:.0f}x{h:.0f}\n" + "\n".join(text) + "\n")
+    notes = [f"message: {label}" for _, label, _ in found if label and BAD.search(label)]
+    notes += [f"off the side: {label}" for k, label, (x, y, ww, hh) in found
+              if label and "Text" in k and 0 <= y <= h and (x < -1 or x + ww > w + 1) and x < w and x + ww > 0]
+    if len(found) < 2:
+        notes.append("blank screen?")
+    if not running():
+        notes.append("APP NOT RUNNING")
+    return raw.name, notes
+
+
+def step(name, *acts):
+    t, why = time.time(), ""
+    try:
+        for a in acts:
+            a()
+    except Exception as e:  # noqa: BLE001 -- the walk goes on
+        why = f"{type(e).__name__}: {e}"
+    pic, notes = shot(name)
+    results.append(not why)
+    with open(OUT / "walk.txt", "a", encoding="utf-8") as f:
+        f.write(f"{'FAIL' if why else 'ok  '} {name} [{pic}] {time.time() - t:.0f}s {why} {'; '.join(notes)}\n")
+    if not running():
+        relaunch()
+
+
+def relaunch():
+    subprocess.run(["xcrun", "simctl", "terminate", UDID, APP], capture_output=True)
+    time.sleep(1)
+    run("xcrun", "simctl", "launch", UDID, APP)
+    time.sleep(7)
+
+
+def need(want, secs=12):
+    def go():
+        if not wait(want, secs):
+            raise LookupError(f"missing: {want}")
+    return go
+
+
+def t(want, **k):
+    return lambda: tap(want, **k)
+
+
+def enter(number):
+    tap("", field=True)
+    keys(number)
+    tap("Next", 4)
+    time.sleep(3)
+    keys("777777")
+    time.sleep(5)
+
+
+HOME = r"text your bestie.*|message your bestie.*|message"
+TABS = ["Identity", "Matches", "Chats", "Account"]
+
+
+def into_app():
+    """Whatever comes between signing in and the bestie: pop-ups, the intro, the taste cards."""
+    for _ in range(8):
+        popups(4)
+        if find("Start( .*)?"):
+            shot("intro")
+            tap("Start( .*)?", 2)
+        elif find("Do it later"):
+            shot("taste")
+            tap("Do it later", 2)
+        elif find("Identity.*"):
+            popups(6)
+            return
+        time.sleep(1)
+    need("Identity.*")()
+
+
+def member():
+    step("sign-in page", need("Sign in with your.*"))
+    step("signed in", lambda: enter("9000001001"), into_app)
+    for text in ("had a slow sunday with filter coffee", "my sister is visiting this week"):
+        step("bestie message", lambda: tap("", field=True), lambda x=text: write(x), t("Send"), lambda: time.sleep(6), need(f".*{text}.*"))
+    relaunch()
+    step("relaunch, still signed in", need("Identity.*", 20), need(".*my sister is visiting.*"))
+    for tab in TABS:
+        step(f"tab {tab}", t(f"{tab}(,.*)?"), lambda: time.sleep(2))
+        for n in (1, 2, 3):
+            step(f"tab {tab} scrolled {n}", swipe)
+        swipe(False), swipe(False), swipe(False)
+    step("open a chat", t("Chats(,.*)?"), t(r"Rohan.*"), lambda: time.sleep(2))
+    step("chat message", lambda: tap("", field=True), lambda: write("filter coffee on saturday then"), t("Send"), lambda: time.sleep(4),
+         need(".*filter coffee on saturday then.*"))
+    step("chat menu", t("Unmatch, block or report.*"), need("Report.*"))
+    step("report page", t("Report.*"))
+    step("chat again", back)
+    relaunch()
+    for row in ("Edit profile", "Notifications", "Phone access", "Verification.*", "Safety", "Blocked people",
+                "How Xupid works", "Your type", "Mobile number", "Privacy Policy", "Terms", "Delete account"):
+        step(f"account: {row}", t("Account(,.*)?"), t(f"({row})(,.*)?", scroll=5, secs=2), lambda: time.sleep(2))
+        step(f"scrolled: {row}", swipe)
+        relaunch()
+    for look in ("Dark", "Light"):
+        step(f"{look} look", t("Account(,.*)?"), t(look, scroll=5, secs=2))
+        step(f"{look} look, bestie", t("Talk(,.*)?"))
+    step("put away and back", lambda: axe("button", "home"), lambda: time.sleep(4), lambda: run("xcrun", "simctl", "launch", UDID, APP),
+         lambda: time.sleep(3), need("Identity.*"))
+    step("sign out", t("Account(,.*)?"), t("Sign out", scroll=8, secs=2), lambda: time.sleep(2), need("Sign in with your.*"))
+
+
+def newcomer(number):
+    step("new person: code", lambda: enter(number), need("Create your account", 8))
+    step("new person: name", lambda: tap("", field=True), lambda: write("Meera"), t(r".*18\+.*"), t(r"I agree to.*"))
+    step("new person: first question", t("Next"), need("I'm a"))
+    for q, pick in (("i am", "Woman"), ("show me", "Man"), ("looking for", "Long-term")):
+        step(f"question: {q}", t(pick), t("Continue"))
+    step("question: birthday", need("When's your birthday.*"), lambda: keys("09031999"), t("Continue"), t("Yes, that's me"))
+    step("location pop-up", lambda: popups(6))
+
+    def city():
+        tap("", field=True)
+        axe("key-combo", "--modifiers", "227", "--key", "4")
+        axe("key", "42")
+        write("Nagpur")
+        tap("Nagpur, .*", 3) if find("Nagpur, .*") else None
+        tap("Continue")
+    step("question: city", need("Where do you live.*"), city)
+    step("question: children", need("Do you want children.*"), t("Yes"), t("Continue"))
+    step("question: height", need("How tall are you.*"), t("Continue"))
+    for q in ("Do you drink.*", "Do you smoke.*", "Weed.*", "Other drugs.*"):
+        def no():
+            hits = [e for e in els()[0] if re.fullmatch(r"(.*, )?No", e[1] or "")]
+            x, y, w, h = min(hits, key=lambda e: e[2][1])[2]
+            axe("tap", "-x", round(x + w / 2), "-y", round(y + h / 2))
+            time.sleep(.6)
+        step(f"question: {q}", need(q), no, t("Continue"))
+    step("question: faith", need("Your faith.*"), t("Not religious"), t("Continue"))
+    step("question: summary", need("You, and them.*"))
+    step("account made", t("Create my account"), need("Your best photo.*", 15))
+
+    def photo():
+        tap("From library")
+        time.sleep(4)
+        popups(3)
+        shot("photo picker")
+        pics = [e for e in els()[0] if re.search(r"photo,|image", e[1] or "", re.I) and e[2][2] < 250 and e[2][1] > 80]
+        _, w, h = els()
+        x, y = (pics[0][2][0] + pics[0][2][2] / 2, pics[0][2][1] + pics[0][2][3] / 2) if pics else (w * .17, h * .42)
+        axe("tap", "-x", round(x), "-y", round(y))
+        time.sleep(4)
+        for b in ("Choose", "Done", "Use Photo", "Add"):
+            if find(b):
+                tap(b, 1)
+                time.sleep(3)
+    step("photo chosen", photo)
+    step("photo saved, into the app", t("Continue", secs=20), lambda: time.sleep(5), into_app)
+    step("new person: bestie", lambda: tap("", field=True), lambda: write("i love old bookshops"), t("Send"), lambda: time.sleep(6),
+         need(".*i love old bookshops.*"))
+    relaunch()
+    step("new person: relaunch", need("Identity.*", 20))
+    for tab in TABS:
+        step(f"new person: {tab}", t(f"{tab}(,.*)?"), lambda: time.sleep(1))
+
+
+if __name__ == "__main__":
+    OUT.mkdir(parents=True, exist_ok=True)
+    member()
+    newcomer("9000002001" if os.environ.get("PERSONA") == "priya" else "9000002002")
+    print(f"Walk: {sum(results)} steps ok, {len(results) - sum(results)} failed")

@@ -1,0 +1,30 @@
+"""Stands in for the AI service on the test Mac when SCRIPTED is set: no outside call, no key,
+no credit spent. The bestie gets a ready line; every other job gets {}."""
+import itertools
+import json
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+LINES = itertools.cycle(["ooh tell me more", "love that. what do you do on a slow sunday?", "haha okay noted",
+                         "that says a lot about you. chai or coffee?", "fair. who's your go-to person?"])
+
+
+class Relay(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        text = next(LINES) if "muse" in str(body.get("model")) else "{}"
+        out = json.dumps({"id": "x", "object": "chat.completion", "created": int(time.time()), "model": body.get("model"),
+                          "choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": text}}],
+                          "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(out)))
+        self.end_headers()
+        self.wfile.write(out)
+
+
+if __name__ == "__main__":
+    ThreadingHTTPServer(("127.0.0.1", 8099), Relay).serve_forever()

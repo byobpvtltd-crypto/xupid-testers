@@ -25,6 +25,8 @@ os.environ.update({
     "LLM_REASONING_EXTRACT": "none", "LLM_REASONING_CHAT": "minimal", "LLM_MAX_TOKENS_CHAT": "1500",
     "LLM_REASONING_BRIEF": "none", "LLM_REASONING_JUDGE": "low", "LLM_BUDGET_USD": "3",
 })
+if os.environ.get("SCRIPTED"):   # scripts/xupid_relay.py answers: no outside call
+    os.environ.update({"LLM_BASE_URL": "http://127.0.0.1:8099/v1", "LLM_API_KEY": "none"})
 sys.path.insert(0, os.getcwd())
 
 if sys.argv[1:] == ["worker"]:

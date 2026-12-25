@@ -39,6 +39,8 @@ xcrun simctl launch "$UDID" "$APP_ID"; sleep 8
 python3 scripts/fixtures.py start --app-id "$APP_ID" --platform ios
 # First capture stores the screen width in points for gesture.sh
 python3 scripts/ios/screen.py "$RUNNER_TEMP/warmup" 00 >/dev/null 2>&1 || true
+# No AI tester: a fixed walk through the app
+if [ -n "${SCRIPTED:-}" ]; then python3 scripts/ios/walk.py "results/$PERSONA"; exit $?; fi
 # Optional screen recording, kept in results/ (encrypted like the rest)
 REC=""
 if [ "${RECORD_VIDEO:-false}" = true ]; then
