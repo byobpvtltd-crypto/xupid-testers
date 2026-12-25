@@ -12,6 +12,8 @@ for k, v in (("PERSONA", "persona"), ("SIMULATOR", "simulator"), ("IOS_MAJOR", "
              ("THEME", "theme"), ("LOCALE", "locale"), ("GEO", "geo"), ("INCREASE_CONTRAST", "increase_contrast"),
              ("REDUCE_MOTION", "reduce_motion"), ("COLOR_FILTER", "color_filter")):
     print(f"export {k}={shlex.quote(str(r[v]))}")')"
+  # the fixed walk reads and types English: Xupid is for India
+  [ -n "${SCRIPTED:-}" ] && export LOCALE=en-IN
   echo "== $PERSONA"
   rm -rf results; mkdir -p results; ENVF="$RUNNER_TEMP/env-$PERSONA"; : > "$ENVF"
   bash scripts/xupid_sim.sh "$ENVF" || { echo "simulator failed for $PERSONA"; continue; }

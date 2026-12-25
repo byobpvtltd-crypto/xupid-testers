@@ -51,7 +51,7 @@ def find(want, field=False):
         if not (0 <= cx <= w and 0 <= cy <= h) or (field and "Field" not in kind and kind != "TextArea"):
             continue
         if field and not want or rx.fullmatch(label or ""):
-            hits.append((0 if kind in ("Button", "Link", "RadioButton", "CheckBox", "Switch") or field else 1, cx, cy, label))
+            hits.append((0 if kind in ("Button", "Link", "RadioButton", "CheckBox", "Switch") or field else 1, cx, cy, label, x))
     return min(hits, key=lambda t: t[0]) if hits else None
 
 
@@ -64,7 +64,7 @@ def wait(want, secs=12, field=False):
         time.sleep(.7)
 
 
-def tap(want, secs=12, scroll=0, field=False):
+def tap(want, secs=12, scroll=0, field=False, left=False):
     hit = wait(want, secs, field)
     for _ in range(scroll):
         if hit:
@@ -73,7 +73,7 @@ def tap(want, secs=12, scroll=0, field=False):
         hit = wait(want, 1, field)
     if not hit:
         raise LookupError(f"not on screen: {want}")
-    axe("tap", "-x", round(hit[1]), "-y", round(hit[2]))
+    axe("tap", "-x", round(hit[4] + 14 if left else hit[1]), "-y", round(hit[2]))
     time.sleep(1)
 
 
@@ -108,20 +108,43 @@ def running():
     return APP in run("xcrun", "simctl", "spawn", UDID, "launchctl", "list")
 
 
+def asking():
+    """The phone's own question on screen now: its text and the button that says yes."""
+    found, *_ = els()
+    if not any(re.search(r"Don.t Allow|Not to Track|Keep Only|Limit Access", e[1] or "") for e in found):
+        return None
+    title = next((e[1] for e in found if e[0] in ("Sheet", "Alert") and e[1]), "?")
+    for want in ALLOW:
+        for _, label, (x, y, w, h) in found:
+            if label == want:
+                return title, want, round(x + w / 2), round(y + h / 2)
+    return None
+
+
 def popups(secs=20):
-    """The phone's own questions, each answered yes, until none has come for a while."""
+    """The phone's own questions, each answered yes, until none has come for a while.
+    Each is left unanswered for 4 seconds first: another one must not cover it."""
     end, seen = time.time() + secs, []
     while time.time() < end:
-        found, *_ = els()
-        labels = {e[1] for e in found}
-        hit = next((a for a in ALLOW if a in labels), None)
-        if hit and any(re.search(r"Don.t Allow|Not to Track|Keep Only|Would Like|to access|Limit Access", x or "") for x in labels):
-            seen.append(hit)
-            shot(f"popup-{len(seen)}")
-            tap(re.escape(hit), 2)
+        ask = asking()
+        if ask:
+            shot(f"popup {ask[0][:40]}")
+            time.sleep(4)
+            now = asking()
+            if now and now[0] != ask[0]:
+                results.append(False)
+                line(f"FAIL pop-up covered before it was answered: {ask[0]} -> {now[0]}")
+            ask = now or ask
+            axe("tap", "-x", ask[2], "-y", ask[3])
+            seen.append(ask[0])
             end = max(end, time.time() + 7)
         time.sleep(1)
     return seen
+
+
+def line(text):
+    with open(OUT / "walk.txt", "a", encoding="utf-8") as f:
+        f.write(text + "\n")
 
 
 def shot(name):
@@ -146,16 +169,18 @@ def shot(name):
 def step(name, *acts):
     t, why = time.time(), ""
     try:
+        if asking():
+            popups(1)
         for a in acts:
             a()
     except Exception as e:  # noqa: BLE001 -- the walk goes on
         why = f"{type(e).__name__}: {e}"
     pic, notes = shot(name)
     results.append(not why)
-    with open(OUT / "walk.txt", "a", encoding="utf-8") as f:
-        f.write(f"{'FAIL' if why else 'ok  '} {name} [{pic}] {time.time() - t:.0f}s {why} {'; '.join(notes)}\n")
+    line(f"{'FAIL' if why else 'ok  '} {name} [{pic}] {time.time() - t:.0f}s {why} {'; '.join(notes)}")
     if not running():
         relaunch()
+    return not why
 
 
 def relaunch():
@@ -208,7 +233,10 @@ def into_app():
 
 def member():
     step("sign-in page", need("Sign in with your.*"))
-    step("signed in", lambda: enter("9000001001"), into_app)
+    if not step("signed in", lambda: enter("9000001001"), into_app):
+        relaunch()
+        if not step("signed in, second look", into_app):
+            return line("STOPPED: not signed in, so the rest was not tried")
     for text in ("had a slow sunday with filter coffee", "my sister is visiting this week"):
         step("bestie message", lambda: tap("", field=True), lambda x=text: write(x), t("Send"), lambda: time.sleep(6), need(f".*{text}.*"))
     relaunch()
@@ -240,7 +268,7 @@ def member():
 
 def newcomer(number):
     step("new person: code", lambda: enter(number), need("Create your account", 8))
-    step("new person: name", lambda: tap("", field=True), lambda: write("Meera"), t(r".*18\+.*"), t(r"I agree to.*"))
+    step("new person: name", lambda: tap("", field=True), lambda: write("Meera"), t(r".*18\+.*", left=True), t(r"I agree to.*", left=True))
     step("new person: first question", t("Next"), need("I'm a"))
     for q, pick in (("i am", "Woman"), ("show me", "Man"), ("looking for", "Long-term")):
         step(f"question: {q}", t(pick), t("Continue"))

@@ -22,6 +22,18 @@ while IFS= read -r art; do
 done <<EOF
 $ARTS
 EOF
+# Codemagic's results come as a zip inside the artifact: take only the locked files out of it
+for z in "$OUT"/enc/*/results-*.zip; do
+  [ -f "$z" ] || continue
+  PY=$(command -v python3 || command -v python)
+  "$PY" -I - "$z" "$(dirname -- "$z")" <<'EOF'
+import pathlib, sys, zipfile
+z = zipfile.ZipFile(sys.argv[1])
+for n in z.namelist():
+    if n.endswith((".key.bin", ".tgz.enc")):
+        (pathlib.Path(sys.argv[2]) / pathlib.PurePosixPath(n).name).write_bytes(z.read(n))
+EOF
+done
 for key in "$OUT"/enc/*/*.key.bin; do
   if [ -L "$key" ]; then
     echo "::error::refusing symlink key file: $key"; exit 1
