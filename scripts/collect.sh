@@ -25,7 +25,7 @@ EOF
 # Codemagic's results come as a zip inside the artifact: take only the locked files out of it
 for z in "$OUT"/enc/*/results-*.zip; do
   [ -f "$z" ] || continue
-  PY=$(command -v python3 || command -v python)
+  PY=python3; "$PY" -c "" 2>/dev/null || PY=python   # Windows has a python3 that only opens the Store
   "$PY" -I - "$z" "$(dirname -- "$z")" <<'EOF'
 import pathlib, sys, zipfile
 z = zipfile.ZipFile(sys.argv[1])
