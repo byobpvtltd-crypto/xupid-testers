@@ -90,6 +90,7 @@ jobs:
           APP_ID: com.xupid.app
           BRIEF: briefs/xupid-release.md
           LLM_API_KEY: none
+          BLOCK_HOSTS: ""
         run: bash scripts/xupid_test.sh
       - name: Encrypt results
         if: always()
