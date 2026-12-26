@@ -200,7 +200,7 @@ def rest(secs=3):
 
 def picker():
     """The photo library opens straight away: no permission question."""
-    tap("Add a photo.*|Add photos?.*|.*from library|.*library.*", 6, scroll=2)
+    tap(r"\+ Add photo|Add a photo.*|Add photos?.*|.*from library|.*library.*", 6, scroll=2)
     time.sleep(4)
     seen = els()
     if any("permissioncontroller" in e[2] for e in seen):
