@@ -1,0 +1,99 @@
+# The fallback when Codemagic can't run: the fixed walk (scripts/ios/walk.py) on GitHub's Macs.
+# One build, then one Mac per phone at the same time. Stand-in replies: no AI key is used here.
+# Public repo: the app, the backend and the results only leave a job encrypted.
+name: Xupid GitHub Mac walk
+on:
+  workflow_dispatch:
+    inputs:
+      ref: { description: "Commit or branch of the app", default: dev }
+      personas: { description: iOS personas, default: "clara,priya,noah" }
+permissions: { contents: read, actions: read }
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 90
+    outputs: { ios: "${{ steps.m.outputs.ios }}" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - id: m
+        env: { PERSONAS: "${{ inputs.personas }}" }
+        run: PLATFORM=ios python3 scripts/matrix.py >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: byobpvtltd-crypto/xupid
+          ref: ${{ inputs.ref }}
+          ssh-key: ${{ secrets.SOURCE_REPO_SSH_KEY }}
+          path: src
+          persist-credentials: false
+      - name: Pack the backend first, before the app's build tools run
+        run: tar czf "$RUNNER_TEMP/backend.tgz" -C src server client/public && git -C src rev-parse --short HEAD
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Xcode
+        run: |
+          X=/Applications/Xcode_26.6.app; [ -d "$X" ] && sudo xcode-select -s "$X"
+          xcodebuild -version; xcrun simctl list runtimes | grep iOS
+      - name: Build the simulator app
+        env:
+          EXPO_PUBLIC_API_URL: http://localhost:8000
+          EXPO_PUBLIC_WEB_URL: http://localhost:8000
+          EXPO_NO_TELEMETRY: "1"
+          # Signed for the simulator: without it the Keychain refuses every save, so no sign-in is kept
+          SIM_SIGNING: CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=-
+        run: bash scripts/build/ios.sh src/mobile expo
+      - name: Encrypt app and backend
+        env: { ARTIFACT_PASSPHRASE: "${{ secrets.ARTIFACT_PASSPHRASE }}" }
+        run: |
+          mkdir -p out bundle && mv app-ios.tgz "$RUNNER_TEMP/backend.tgz" bundle/
+          tar cf bundle.tar -C bundle .
+          openssl enc -aes-256-cbc -pbkdf2 -salt -in bundle.tar -out out/bundle.enc -pass env:ARTIFACT_PASSPHRASE
+      - uses: actions/upload-artifact@v4
+        with: { name: bundle, path: out/, retention-days: 1 }
+      - if: always()
+        run: git checkout -- scripts results_public.pem && bash scripts/encrypt_results.sh build-log-ios
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: build-log-ios, path: results.enc/, retention-days: 7 }
+
+  walk:
+    needs: build
+    runs-on: macos-26
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix: { include: "${{ fromJSON(needs.build.outputs.ios) }}" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@v4
+        with: { name: bundle }
+      - name: Unpack
+        env: { BUNDLE_PASS: "${{ secrets.ARTIFACT_PASSPHRASE }}" }
+        run: bash scripts/xupid_unpack.sh
+      - name: Tools
+        run: |
+          X=/Applications/Xcode_26.6.app; [ -d "$X" ] && sudo xcode-select -s "$X"
+          brew install -q cameroncooke/axe/axe uv
+          python3 -m pip install -q --break-system-packages pillow
+      - name: Simulator
+        env: { SIMULATOR: "${{ matrix.simulator }}", IOS_MAJOR: "${{ matrix.ios }}", LOCALE: en-IN }
+        run: bash scripts/xupid_sim.sh "$GITHUB_ENV"
+      - name: Walk
+        env:
+          SCRIPTED: "1"
+          PERSONA: ${{ matrix.persona }}
+          TEXT_SIZE: ${{ matrix.text_size }}
+          THEME: ${{ matrix.theme }}
+          LOCALE: en-IN
+          GEO: ${{ matrix.geo }}
+          APP_ID: com.xupid.app
+          BRIEF: briefs/xupid-release.md
+          LLM_API_KEY: none
+        run: bash scripts/xupid_test.sh
+      - name: Encrypt results
+        if: always()
+        run: git checkout -- scripts results_public.pem && bash scripts/encrypt_results.sh "${{ matrix.persona }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "results-${{ matrix.persona }}", path: results.enc/, retention-days: 14 }
