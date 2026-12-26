@@ -210,6 +210,16 @@ def line(text):
         f.write(text + "\n")
 
 
+def blank(raw):
+    """Nothing but one colour between the clock and the home bar (242,242,242: a page that never came)."""
+    from PIL import Image
+    with Image.open(raw) as im:
+        im = im.convert("RGB")
+        w, h = im.size
+        bands = im.crop((0, round(h * .08), w, round(h * .95))).getextrema()
+    return max(hi - lo for lo, hi in bands) < 24
+
+
 def shot(name):
     global count
     count += 1
@@ -239,6 +249,12 @@ def step(name, *acts):
     except Exception as e:  # noqa: BLE001 -- the walk goes on
         why = f"{type(e).__name__}: {e}"
     pic, notes = shot(name)
+    if blank(OUT / pic):   # still blank a little later: not just a page on its way
+        time.sleep(4 * SLOW)
+        pic, more = shot(f"{name} still blank")
+        if blank(OUT / pic):
+            why = f"BLANK SCREEN {why}"
+            notes += more
     results.append(not why)
     line(f"{'FAIL' if why else 'ok  '} {name} [{pic}] {time.time() - t:.0f}s {why} {'; '.join(notes)}")
     if not running():
@@ -346,7 +362,7 @@ def member():
         step(f"account: {row}", t("Account(,.*)?"), t(f"({row})(,.*)?", scroll=5, secs=2), lambda r=row: opened(r))
         step(f"scrolled: {row}", swipe)
         relaunch()
-    for look in ("Dark", "Light"):
+    for look in ("Dark", "Light", "Automatic"):
         step(f"{look} look", t("Account(,.*)?"), t(look, scroll=5, secs=2))
         step(f"{look} look, bestie", t("Talk with your bestie.*"))
     step("put away and back", lambda: axe("button", "home"), lambda: time.sleep(4), lambda: run("xcrun", "simctl", "launch", UDID, APP),
@@ -354,7 +370,7 @@ def member():
     step("sign out", t("Account(,.*)?"), t("Sign out", scroll=8, secs=2), lambda: time.sleep(2), need("Sign in with your.*"))
 
 
-def newcomer(number):
+def newcomer(number, whole=True):
     if not step("new person: code", lambda: enter(number), need("Create your account", 8)):
         return line("STOPPED: no sign-up page, so the rest was not tried")
     step("new person: name", lambda: tap("", field=True), lambda: write("Meera"), t(r".*18\+.*", left=True), t(r"I agree to.*", left=True))
@@ -405,6 +421,8 @@ def newcomer(number):
         need("Change your photo", 15)()
     step("photo chosen", photo)
     step("photo saved, into the app", t("Continue", secs=20), lambda: time.sleep(5), into_app)
+    if not whole:
+        return None
     step("new person: bestie", lambda: tap("", field=True), lambda: write("i love old bookshops"), t("Send"), lambda: time.sleep(6),
          need(".*i love old bookshops.*"), need(EMPTY, 2))
     relaunch()
@@ -419,6 +437,16 @@ if __name__ == "__main__":
     if not find("Sign in with your.*"):
         relaunch()
         step("sign out, again", t("Account(,.*)?"), t("Sign out", scroll=8, secs=2), need("Sign in with your.*"))
-    newcomer("9000002001" if os.environ.get("PERSONA") == "priya" else "9000002002")
+    # Two sign-ups with a server as slow as the real one: phone dark and Xupid on Automatic, then Xupid on Light
+    run("xcrun", "simctl", "ui", UDID, "appearance", "dark")
+    slow = Path(os.environ["XUPID_TEST_DATA"]) / "slow"
+    slow.touch()
+    line("     == sign-up 1: phone Dark, Xupid Automatic, slow server")
+    newcomer("9000002001")
+    relaunch()
+    step("light, then out", t("Account(,.*)?"), t("Light", scroll=5, secs=2), t("Sign out", scroll=8, secs=2), lambda: time.sleep(3), need("Sign in with your.*"))
+    line("     == sign-up 2: phone Dark, Xupid Light, slow server")
+    newcomer("9000002002", whole=False)
+    slow.unlink()
     print(f"Walk: {sum(results)} steps ok, {len(results) - sum(results)} failed")
     sys.exit(0 if all(results) else 1)

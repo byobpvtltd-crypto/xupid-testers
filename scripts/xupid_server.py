@@ -3,6 +3,7 @@ live server. Run from the server/ folder of the app's source.
   python xupid_server.py api | worker
 Settings follow the live server (open sign-up, no city limits). Every login code is 777777,
 only in this script. The 10 PM question opens at noon so testers always find it."""
+import asyncio
 import os
 import runpy
 import sys
@@ -42,5 +43,14 @@ phone.secrets = SimpleNamespace(randbelow=lambda _n: 777777)
 for sub in ("taste", "legal"):
     app.mount(f"/{sub}", StaticFiles(directory=os.path.join("..", "client", "public", sub)), name=sub)
 
+
+
+async def like_the_real_one(scope, receive, send):
+    """While the file "slow" is there, answers take as long as from a phone far away: on this
+    Mac they come at once, which hides screens that go wrong while waiting."""
+    if scope["type"] == "http" and scope["path"].startswith("/api/") and os.path.exists(os.path.join(DATA, "slow")):
+        await asyncio.sleep(.7)
+    await app(scope, receive, send)
+
 import uvicorn  # noqa: E402
-uvicorn.run(app, host="127.0.0.1", port=8000)
+uvicorn.run(like_the_real_one, host="127.0.0.1", port=8000)
