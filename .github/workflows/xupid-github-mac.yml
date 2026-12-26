@@ -68,7 +68,7 @@ jobs:
     needs: [plan, build]
     if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
     runs-on: macos-26
-    timeout-minutes: 90
+    timeout-minutes: 170
     strategy:
       fail-fast: false
       matrix: { include: "${{ fromJSON(needs.plan.outputs.ios) }}" }
