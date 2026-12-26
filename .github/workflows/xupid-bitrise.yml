@@ -1,0 +1,44 @@
+# The fixed Xupid walk (scripts/ios/walk.py) on Bitrise's Mac: packs the source (encrypted), starts
+# Bitrise and collects the encrypted results. No AI key is used.
+name: Xupid Bitrise walk
+on:
+  workflow_dispatch:
+    inputs:
+      ref: { description: "Commit or branch of the app", default: dev }
+      personas: { description: iOS personas, default: "clara,priya,noah" }
+permissions: { contents: read, actions: read }
+jobs:
+  bitrise:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/checkout@v4
+        with:
+          repository: byobpvtltd-crypto/xupid
+          ref: ${{ inputs.ref }}
+          ssh-key: ${{ secrets.SOURCE_REPO_SSH_KEY }}
+          path: src
+          persist-credentials: false
+      - name: Pack the source, locked with a password for this run only
+        run: |
+          PASS=$(openssl rand -hex 32); echo "::add-mask::$PASS"; echo "BUNDLE_PASS=$PASS" >> "$GITHUB_ENV"
+          mkdir cm && tar czf - -C src mobile server client/public \
+            | BUNDLE_PASS="$PASS" openssl enc -aes-256-cbc -pbkdf2 -salt -out cm/bundle.enc -pass env:BUNDLE_PASS
+          git -C src rev-parse --short HEAD
+      - uses: actions/upload-artifact@v4
+        id: up
+        with: { name: cm-bundle, path: cm/, retention-days: 1 }
+      - name: Start, wait, collect
+        env:
+          BITRISE_API_TOKEN: ${{ secrets.BITRISE_API_TOKEN }}
+          GH_TOKEN: ${{ github.token }}   # this job's own token: read-only, ends with the job
+          BUNDLE_URL: https://api.github.com/repos/${{ github.repository }}/actions/artifacts/${{ steps.up.outputs.artifact-id }}/zip
+          PERSONAS: ${{ inputs.personas }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
+        run: python3 -u scripts/bitrise_run.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: results-bitrise, path: cm-results/, retention-days: 14, if-no-files-found: warn }

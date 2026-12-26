@@ -1,0 +1,69 @@
+# The fixed Xupid walk on Bitrise's Mac. Started by .github/workflows/xupid-bitrise.yml only:
+# no triggers here, so a push never spends minutes. Keep the app PRIVATE on Bitrise.
+format_version: "11"
+default_step_lib_source: https://github.com/bitrise-io/bitrise-steplib.git
+project_type: other
+meta:
+  bitrise.io:
+    stack: osx-xcode-26.6.x
+workflows:
+  xupid-walk:
+    steps:
+    - git-clone@8: {}
+    - script@1:
+        title: Source
+        inputs:
+        - content: |
+            #!/usr/bin/env bash
+            set -euo pipefail
+            case "$BUNDLE_URL" in https://api.github.com/*) ;; *) echo "BUNDLE_URL must be GitHub's"; exit 1 ;; esac
+            mkdir -p tmp src backend
+            curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -o cm.zip "$BUNDLE_URL"
+            unzip -q cm.zip && rm cm.zip
+            openssl enc -d -aes-256-cbc -pbkdf2 -in bundle.enc -pass env:BUNDLE_PASS | tar xzf - -C src
+            rm bundle.enc && mv src/server src/client backend/
+    - script@1:
+        title: Build the simulator app
+        inputs:
+        - content: |
+            #!/usr/bin/env bash
+            set -uo pipefail
+            export RUNNER_TEMP="$PWD/tmp" GITHUB_WORKSPACE="$PWD"
+            export HOMEBREW_NO_AUTO_UPDATE=1
+            case "$(node -v 2>/dev/null)" in v22.*) ;; *) brew install -q node@22 && export PATH="$(brew --prefix node@22)/bin:$PATH" ;; esac
+            node -v; xcodebuild -version
+            export EXPO_PUBLIC_API_URL=http://localhost:8000 EXPO_PUBLIC_WEB_URL=http://localhost:8000 EXPO_NO_TELEMETRY=1
+            # Signed for the simulator: without it the Keychain refuses every save, so no sign-in is kept
+            export SIM_SIGNING="CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=-"
+            env -u GH_TOKEN -u BUNDLE_PASS bash scripts/build/ios.sh src/mobile expo && mkdir -p app && tar xzf app-ios.tgz -C app && touch tmp/built
+            exit 0
+    - script@1:
+        title: Walk
+        inputs:
+        - content: |
+            #!/usr/bin/env bash
+            set -uo pipefail
+            export RUNNER_TEMP="$PWD/tmp" GITHUB_ACTIONS=true HOMEBREW_NO_AUTO_UPDATE=1
+            export SCRIPTED=1 LLM_API_KEY=none BLOCK_HOSTS="" APP_ID=com.xupid.app BRIEF=briefs/xupid-release.md
+            unset GH_TOKEN BUNDLE_PASS
+            [ -f tmp/built ] || { echo "No app: build failed"; exit 0; }
+            git checkout -- scripts results_public.pem
+            brew install -q cameroncooke/axe/axe uv
+            python3 -m pip install -q --break-system-packages pillow || python3 -m pip install -q pillow
+            bash scripts/xupid_all.sh
+            exit 0
+    - script@1:
+        title: Encrypt results
+        is_always_run: true
+        inputs:
+        - content: |
+            #!/usr/bin/env bash
+            set -euo pipefail
+            git checkout -- scripts results_public.pem
+            bash scripts/encrypt_results.sh xupid
+            cd results.enc && zip -qr "$BITRISE_DEPLOY_DIR/results-xupid.zip" .
+    - deploy-to-bitrise-io@2:
+        is_always_run: true
+        inputs:
+        - notify_user_groups: none
+        - is_enable_public_page: "false"
