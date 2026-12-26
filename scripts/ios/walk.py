@@ -512,7 +512,7 @@ def library_opens(secs=12):
     return False
 
 
-def newcomer(number, code, whole=True):
+def newcomer(number, code, whole=True, outside=False):
     if not step("new person: code", lambda: enter(number), need("Create your account", 8)):
         return line("STOPPED: no sign-up page, so the rest was not tried")
     step("new person: name", lambda: tap("", field=True), lambda: time.sleep(2), lambda: shot("keyboard, create your account"), lambda: write("Meera"))
@@ -545,6 +545,8 @@ def newcomer(number, code, whole=True):
         step(f"question: {q}", need(q), no, t("Continue"))
     step("question: faith", need("Your faith.*"), t("Not religious", scroll=2, secs=3), t("Continue"))
     step("question: summary", need("You, and them.*"))
+    if outside:   # not in Pune: the "not in your city yet" page straight after Create account
+        return step("MUMBAI: turned away after Create my account", t("Create my account"), need(".*we're coming.*", 15))
     step("account made", t("Create my account"), need("Your best photo.*", 15))
 
     def photo():
@@ -596,6 +598,16 @@ if __name__ == "__main__":
     step("light, then out", t("Account(,.*)?"), t("Light", scroll=5, secs=2), t("Sign out", scroll=8, secs=2), lambda: time.sleep(3), need("Sign in with your.*"))
     line("     == sign-up 2: phone Dark, Xupid Light, slow server")
     newcomer("9000002002", "XUPIDTEST2", whole=False)
+    pune = slow.with_name("pune")
+    line("     == sign-up 3: Pune only, and this phone is in Mumbai")
+    step("out again", t("Account(,.*)?"), t("Sign out", scroll=8, secs=2), lambda: time.sleep(3), need("Sign in with your.*"))
+    pune.touch()
+    run("xcrun", "simctl", "location", UDID, "set", "19.0760,72.8777")
+    relaunch()
+    newcomer("9000002003", "XUPIDTEST3", outside=True)
+    relaunch()
+    step("MUMBAI: still turned away after reopening", need(".*we're coming.*", 15))
+    pune.unlink()
     slow.unlink()
     for name in ("bar.png", "now.png"):
         (OUT / name).unlink(missing_ok=True)

@@ -45,9 +45,14 @@ for sub in ("taste", "legal"):
 
 
 
+PUNE = [{"city": "Pune", "state": "Maharashtra", "lat": 18.5204, "lng": 73.8567, "radius_km": 35.0}]
+
+
 async def like_the_real_one(scope, receive, send):
-    """While the file "slow" is there, answers take as long as from a phone far away: on this
+    """While the file "pune" is there, Xupid is open only within 35 km of Pune. While the file "slow" is there, answers take as long as from a phone far away: on this
     Mac they come at once, which hides screens that go wrong while waiting."""
+    only = os.path.exists(os.path.join(DATA, "pune"))
+    config.LOCATION_REQUIRED, config.LAUNCH_AREAS = only, PUNE if only else []
     if scope["type"] == "http" and scope["path"].startswith("/api/") and os.path.exists(os.path.join(DATA, "slow")):
         await asyncio.sleep(.7)
     if (scope["type"] == "http" and scope["method"] == "POST" and os.path.exists(os.path.join(DATA, "fail"))
