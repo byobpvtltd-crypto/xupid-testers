@@ -55,7 +55,7 @@ def main():
     out = subprocess.run([sys.executable, "scripts/matrix.py"], env={**os.environ, "PLATFORM": "ios"},
                          capture_output=True, text=True, check=True).stdout
     rows = out.strip().split("=", 1)[1]
-    env = {"ROWS": rows, **{k: os.environ[k] for k in ("GH_TOKEN", "BUNDLE_PASS", "BUNDLE_URL")}}
+    env = {"ROWS": rows, "ONLY": os.environ.get("ONLY", ""), **{k: os.environ[k] for k in ("GH_TOKEN", "BUNDLE_PASS", "BUNDLE_URL")}}
     made = call("POST", f"/apps/{app}/builds", {"hook_info": {"type": "bitrise"}, "build_params": {
         "branch": os.environ["BRANCH"], "workflow_id": "xupid-walk",
         "environments": [{"mapped_to": k, "value": v, "is_expand": False} for k, v in env.items()]}})

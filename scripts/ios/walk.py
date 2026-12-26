@@ -520,7 +520,9 @@ def library_opens(secs=12):
     plus = "Choose a photo from your library"
     need(plus)()
     page = small("bar.png")
-    tap(plus)
+    x, y, w, h = next(e[2] for e in els()[0] if e[1] == plus)
+    for _ in range(2):   # twice at once: an impatient second tap must not lose the photo
+        axe("tap", "-x", round(x + w / 2), "-y", round(y + h / 2))
     popups(6)
     end = time.time() + secs * SLOW
     while time.time() < end:
@@ -533,6 +535,14 @@ def library_opens(secs=12):
     line("FAIL LIBRARY DID NOT OPEN BY ITSELF after one tap; tapping again to go on")
     tap(plus)
     return False
+
+
+def covered():
+    """Is something (the library, its crop page) over the page library_opens() began from?"""
+    from PIL import Image, ImageChops
+    with Image.open(OUT / "bar.png") as a, Image.open(bar_shot("now.png")) as b:
+        seen = ImageChops.difference(*(i.convert("L").resize((60, 120)) for i in (a, b))).histogram()
+    return sum(seen[4:]) > .4 * sum(seen)
 
 
 def newcomer(number, code, whole=True, outside=False):
@@ -586,6 +596,10 @@ def newcomer(number, code, whole=True, outside=False):
         for up in (71, 40, 24):   # the crop page's own Choose isn't in the element list
             if wait("Change your photo", 8):
                 return
+            if not covered():   # back on the page, where that spot is "Log out"
+                line("     back on the page without a photo yet")
+                continue
+            shot("crop")
             axe("tap", "-x", round(w * .885), "-y", round(h - up))
         need("Change your photo", 15)()
     step("photo chosen", photo)
@@ -605,7 +619,10 @@ def newcomer(number, code, whole=True, outside=False):
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
-    member()
+    if os.environ.get("ONLY") == "signups":
+        step("sign-in page", need("Sign in with your.*"))
+    else:
+        member()
     if os.environ.get("ONLY") == "sent":   # just the messages, to try a fix quickly
         sys.exit(0 if all(results) else 1)
     if not find("Sign in with your.*"):
@@ -618,8 +635,7 @@ if __name__ == "__main__":
     line("     == sign-up 1: phone Dark, Xupid Automatic, slow server")
     newcomer("9000002001", "XUPIDTEST1")
     relaunch()
-    into_app()   # the "Your type" cards open over the app again
-    step("light, then out", t("Account(,.*)?"), t("Light", scroll=5, secs=2), t("Sign out", scroll=8, secs=2), lambda: time.sleep(3), need("Sign in with your.*"))
+    step("light, then out", into_app, t("Account(,.*)?"), t("Light", scroll=5, secs=2), t("Sign out", scroll=8, secs=2), lambda: time.sleep(3), need("Sign in with your.*"))
     line("     == sign-up 2: phone Dark, Xupid Light, slow server")
     newcomer("9000002002", "XUPIDTEST2", whole=False)
     pune = slow.with_name("pune")

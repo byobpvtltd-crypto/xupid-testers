@@ -6,6 +6,7 @@ on:
     inputs:
       ref: { description: "Commit or branch of the app", default: dev }
       personas: { description: iOS personas, default: "clara,priya,noah" }
+      only: { description: "Only these parts (sent, signups)", default: "" }
       stop: { description: "Only stop this Bitrise build (its id)", default: "" }
 permissions: { contents: read, actions: read }
 jobs:
@@ -50,6 +51,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}   # this job's own token: read-only, ends with the job
           BUNDLE_URL: https://api.github.com/repos/${{ github.repository }}/actions/artifacts/${{ steps.up.outputs.artifact-id }}/zip
           PERSONAS: ${{ inputs.personas }}
+          ONLY: ${{ inputs.only }}
           REPO: ${{ github.repository }}
           BRANCH: ${{ github.ref_name }}
         run: python3 -u scripts/bitrise_run.py
