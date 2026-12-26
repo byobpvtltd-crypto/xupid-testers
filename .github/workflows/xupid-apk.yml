@@ -6,6 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       ref: { description: "Commit or branch of the app", default: dev }
+      shots: { description: "Also walk through it on an emulator and take pictures", type: boolean, default: false }
 permissions: { contents: read }
 jobs:
   apk:
@@ -44,10 +45,31 @@ jobs:
           s=re.sub(r'(expo\.modules\.updates\.ENABLED"\s+android:value=)"true"',r'\1"false"',s)
           open(p,'w').write(s)
           PY
-          cd android && ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a >>"$LOG" 2>&1 || { echo "::error::build failed"; exit 1; }
+          cd android && ./gradlew assembleRelease -PreactNativeArchitectures=${{ inputs.shots && 'x86_64' || 'arm64-v8a' }} >>"$LOG" 2>&1 || { echo "::error::build failed"; exit 1; }
           cp app/build/outputs/apk/release/*.apk "$GITHUB_WORKSPACE/results/xupid-test.apk"
+      - name: Permissions of the finished app
+        run: $(ls -d $ANDROID_HOME/build-tools/*/ | tail -1)aapt2 dump permissions results/xupid-test.apk | tee results/permissions-apk.txt | sed 's/com.xupid.app.usbtest/app/'
+      - if: inputs.shots
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          python3 -m pip install -q --break-system-packages uv
+          mkdir -p results && cd src/server && uv sync --frozen --extra dev > "$GITHUB_WORKSPACE/results/server-setup.log" 2>&1
+      - name: Walk
+        if: inputs.shots
+        uses: reactivecircus/android-emulator-runner@v2
+        env: { APP_ID: com.xupid.app.usbtest }
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          ram-size: 4096M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash scripts/android/xupid_shots.sh
       - if: always()
         run: git checkout -- scripts results_public.pem && bash scripts/encrypt_results.sh apk
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: apk, path: results.enc/, retention-days: 3 }
+        with: { name: "${{ inputs.shots && 'results-android' || 'apk' }}", path: results.enc/, retention-days: 3 }
