@@ -30,9 +30,10 @@ from app.connections import pairq  # noqa: E402
 with db.get_conn() as conn:   # Rohan has answered their shared question: Priya's answer opens the chat
     cid = conn.execute("SELECT id FROM connections").fetchone()[0]
     ids = {r[1]: r[0] for r in conn.execute("SELECT id, name FROM users WHERE name IN ('Priya', 'Rohan')")}
-asyncio.run(pairq.prepare(cid, ids["Priya"]))
-said = pairq.answer(cid, ids["Rohan"], ids["Priya"], "chai, because my nani made it with ginger every rainy evening")
-assert not any(said.get(k) for k in ("too_short", "refused", "needs_confirm")), said
+if pairq.pending(cid):   # newer app versions answer it for both in seed_dev.py
+    asyncio.run(pairq.prepare(cid, ids["Priya"]))
+    said = pairq.answer(cid, ids["Rohan"], ids["Priya"], "chai, because my nani made it with ginger every rainy evening")
+    assert not any(said.get(k) for k in ("too_short", "refused", "needs_confirm")), said
 with db.get_conn() as conn:
     n = conn.execute("UPDATE users SET ai_consent_at = NULL WHERE phone LIKE ?", (f"%{PRIYA}",)).rowcount
     pairs = conn.execute("SELECT COUNT(*) FROM connections").fetchone()[0]
