@@ -369,7 +369,32 @@ def opened(row):
         raise LookupError(f"page did not open: {row}")
 
 
+def stays_sent(text):
+    """What was sent must not come back into the box, not even seconds later (a word autocorrect
+    was still changing: "bookshops" to "bookshop's")."""
+    def go():
+        held = None
+        for _ in range(6):
+            held = typed()
+            if held and only(text)[:8] in only(held):
+                raise LookupError(f"SENT MESSAGE CAME BACK: {held!r}")
+            time.sleep(1)
+        line(f"note: after sending {text!r} the box said {held!r}")
+    return go
+
+
 EMPTY = r"Message to your bestie.*text your bestie.*"
+
+
+def messages_to_match():
+    step("open a chat", t("Chats(,.*)?"), t(r"Open your chat with Rohan.*"), lambda: time.sleep(2))
+    if find("Share"):   # each match starts with one question for both
+        step("chat question answered", lambda: tap("", field=True), lambda: write("filter coffee, because my nani makes it every sunday morning"), t("Share"),
+             lambda: time.sleep(4), gone("Share"), need(".*my nani makes it every sunday morning.*"))
+    step("chat message", lambda: tap("", field=True), lambda: write("how was your sunday trek"), t("Send"), lambda: time.sleep(4),
+         need(".*how was your sunday trek.*"))
+    step("chat message, last word corrected", lambda: tap("", field=True), lambda: write("i love old bookshops"), t("Send"),
+         stays_sent("i love old bookshops"), need(".*i love old bookshops.*"))
 
 
 def member():
@@ -380,7 +405,9 @@ def member():
             return line("STOPPED: not signed in, so the rest was not tried")
     step("location and tracking asked after the swiping", lambda: all_asked(*AFTER_SWIPING))
     for text in ("had a slow sunday with filter coffee", "i love old bookshops"):
-        step("bestie message", lambda: tap("", field=True), lambda x=text: write(x), t("Send"), lambda: time.sleep(6), need(f".*{text}.*"), need(EMPTY, 2))
+        step("bestie message", lambda: tap("", field=True), lambda x=text: write(x), t("Send"), stays_sent(text), need(f".*{text}.*"), need(EMPTY, 2))
+    if os.environ.get("ONLY") == "sent":
+        return messages_to_match()
     relaunch()
     step("relaunch, still signed in", need("Identity.*", 20), need(".*i love old bookshops.*"))
     for tab in TABS:
@@ -388,12 +415,7 @@ def member():
         for n in (1, 2, 3):
             step(f"tab {tab} scrolled {n}", swipe)
         swipe(False), swipe(False), swipe(False)
-    step("open a chat", t("Chats(,.*)?"), t(r"Open your chat with Rohan.*"), lambda: time.sleep(2))
-    if find("Share"):   # each match starts with one question for both
-        step("chat question answered", lambda: tap("", field=True), lambda: write("filter coffee, because my nani makes it every sunday morning"), t("Share"),
-             lambda: time.sleep(4), gone("Share"), need(".*my nani makes it every sunday morning.*"))
-    step("chat message", lambda: tap("", field=True), lambda: write("how was your sunday trek"), t("Send"), lambda: time.sleep(4),
-         need(".*how was your sunday trek.*"))
+    messages_to_match()
     step("chat menu", t("Unmatch, block or report.*"), need("Report.*"))
     step("report page", t("Report.*"))
     step("chat again", back)
@@ -481,6 +503,8 @@ def newcomer(number, code, whole=True):
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
     member()
+    if os.environ.get("ONLY") == "sent":   # just the messages, to try a fix quickly
+        sys.exit(0 if all(results) else 1)
     if not find("Sign in with your.*"):
         relaunch()
         step("sign out, again", t("Account(,.*)?"), t("Sign out", scroll=8, secs=2), need("Sign in with your.*"))

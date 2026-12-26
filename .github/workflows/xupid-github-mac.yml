@@ -8,6 +8,7 @@ on:
       ref: { description: "Commit or branch of the app", default: dev }
       personas: { description: iOS personas, default: "clara,priya,noah" }
       app_run: { description: "Run id whose build to reuse, at most a day old (empty = build now)", default: "" }
+      only: { description: "sent = only the messages (does a sent one come back?)", default: "" }
 permissions: { contents: read, actions: read }
 jobs:
   plan:
@@ -92,6 +93,7 @@ jobs:
         env:
           SCRIPTED: "1"
           SLOW: "2.5"
+          ONLY: ${{ inputs.only }}
           PERSONA: ${{ matrix.persona }}
           TEXT_SIZE: ${{ matrix.text_size }}
           THEME: ${{ matrix.theme }}
