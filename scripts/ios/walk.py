@@ -18,6 +18,7 @@ OUT = Path(sys.argv[1])
 ALLOW = ["Allow While Using App", "Change to Always Allow", "Allow Full Access", "Allow All Photos", "Allow", "OK", "Continue"]
 BAD = re.compile(r"something went wrong|couldn.t|could not|can.t reach|no connection|try again|unexpected|undefined|\bNaN\b|\[object", re.I)
 results, count = [], 0
+SLOW = float(os.environ.get("SLOW", "1"))   # GitHub's Macs need longer for everything
 
 
 def axe(*a):
@@ -59,7 +60,7 @@ def find(want, field=False):
 
 
 def wait(want, secs=12, field=False):
-    end = time.time() + secs
+    end = time.time() + secs * SLOW
     while True:
         hit = find(want, field)
         if hit or time.time() > end:
@@ -98,9 +99,42 @@ def keys(text):
         axe("type", ch)
 
 
-def write(text):
-    axe("type", text)
-    time.sleep(.6)
+def typed():
+    """What the box in use holds, or None when the phone doesn't say."""
+    try:
+        tree = json.loads(run("axe", "describe-ui", "--udid", UDID))
+    except (json.JSONDecodeError, subprocess.TimeoutExpired):
+        return None
+    acc = []
+    walk(tree, acc)
+    boxes = [v for kind, _, v, _ in acc if ("Field" in kind or kind == "TextArea") and isinstance(v, str)]
+    return boxes[0] if boxes else None
+
+
+def clear():
+    axe("key-combo", "--modifiers", "227", "--key", "4")
+    axe("key", "42")
+    time.sleep(.5)
+
+
+def only(text):
+    return re.sub(r"[^a-z0-9]", "", (text or "").lower())
+
+
+def write(text, by=lambda t: axe("type", t)):
+    """Types it, and again from an empty box when a slow Mac lost a key. Says so in walk.txt."""
+    for turn in range(4):
+        time.sleep(.6 * SLOW)
+        by(text)
+        time.sleep(.6 * SLOW)
+        got = typed()
+        if got is None or only(text) in only(got):
+            return
+        line(f"note: typed {text!r}, the box had {got!r}")
+        if turn == 3 and not got:
+            return   # the phone never says what this box holds: the next step will tell
+        clear()
+    raise LookupError(f"could not type {text!r}")
 
 
 def back():
@@ -212,11 +246,17 @@ def t(want, **k):
 
 def enter(number):
     tap("", field=True)
-    keys(number)
+    write(number, keys)
     tap("Next", 4)
-    time.sleep(3)
-    keys("777777")
-    time.sleep(5)
+    need("Enter the code", 15)()
+    for _ in range(3):
+        time.sleep(1.5 * SLOW)
+        keys("777777")   # the sixth digit sends it
+        time.sleep(5 * SLOW)
+        if not find("Enter the code"):
+            return
+        clear()
+    raise LookupError("the code page stayed")
 
 
 HOME = r"text your bestie.*|message your bestie.*|message"
@@ -288,18 +328,18 @@ def member():
 
 
 def newcomer(number):
-    step("new person: code", lambda: enter(number), need("Create your account", 8))
+    if not step("new person: code", lambda: enter(number), need("Create your account", 8)):
+        return line("STOPPED: no sign-up page, so the rest was not tried")
     step("new person: name", lambda: tap("", field=True), lambda: write("Meera"), t(r".*18\+.*", left=True), t(r"I agree to.*", left=True))
     step("new person: first question", t("Next"), need("I'm a"))
     for q, pick in (("i am", "Woman"), ("show me", "Man"), ("looking for", "Long-term")):
         step(f"question: {q}", t(pick), t("Continue"))
-    step("question: birthday", need("When's your birthday.*"), lambda: keys("09031999"), t("Continue"), t("Yes, that's me"))
+    step("question: birthday", need("When's your birthday.*"), lambda: time.sleep(1.5 * SLOW), lambda: keys("09031999"), t("Continue"), t("Yes, that's me"))
     step("location pop-up", lambda: popups(6))
 
     def city():
         tap("", field=True)
-        axe("key-combo", "--modifiers", "227", "--key", "4")
-        axe("key", "42")
+        clear()
         write("Nagpur")
         tap("Nagpur, .*", 3) if find("Nagpur, .*") else None
         tap("Continue")

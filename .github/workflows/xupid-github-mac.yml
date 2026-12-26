@@ -91,6 +91,7 @@ jobs:
       - name: Walk
         env:
           SCRIPTED: "1"
+          SLOW: "2.5"
           PERSONA: ${{ matrix.persona }}
           TEXT_SIZE: ${{ matrix.text_size }}
           THEME: ${{ matrix.theme }}
