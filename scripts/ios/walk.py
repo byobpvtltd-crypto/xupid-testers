@@ -296,6 +296,8 @@ def t(want, **k):
 
 def enter(number):
     tap("", field=True)
+    time.sleep(2)
+    shot("keyboard, phone number")
     write(number, keys)
     tap("Next", 4)
     need("Enter the code", 15)()
@@ -467,10 +469,32 @@ def member():
     step("sign out", t("Account(,.*)?"), t("Sign out", scroll=8, secs=2), lambda: time.sleep(2), need("Sign in with your.*"))
 
 
+def library_opens(secs=12):
+    """One tap on "From library" has to be enough, also when the phone asks about Photos first.
+    The library itself isn't in the element list, but the page behind it shrinks."""
+    def width():
+        return next((e[2][2] for e in els()[0] if e[1] == "From library"), None)
+    need("From library")()
+    wide = width()
+    tap("From library")
+    popups(6)
+    end = time.time() + secs * SLOW
+    while time.time() < end:
+        now = width()
+        if now and now < wide * .96:
+            return True
+        time.sleep(.7)
+    results.append(False)
+    shot("library did not open")
+    line("FAIL LIBRARY DID NOT OPEN BY ITSELF after one tap; tapping again to go on")
+    tap("From library")
+    return False
+
+
 def newcomer(number, code, whole=True):
     if not step("new person: code", lambda: enter(number), need("Create your account", 8)):
         return line("STOPPED: no sign-up page, so the rest was not tried")
-    step("new person: name", lambda: tap("", field=True), lambda: write("Meera"))
+    step("new person: name", lambda: tap("", field=True), lambda: time.sleep(2), lambda: shot("keyboard, create your account"), lambda: write("Meera"))
     if find("Invite code", field=True):
         step("new person: invite code", t("Invite code", field=True), lambda: write(code, box=1, name="Invite code"),
              lambda: axe("key", "40"))   # Return: the unticked boxes are next, and the keyboard goes
@@ -502,10 +526,8 @@ def newcomer(number, code, whole=True):
     step("account made", t("Create my account"), need("Your best photo.*", 15))
 
     def photo():
-        tap("From library")
-        time.sleep(4)
-        popups(3)
-        time.sleep(2)
+        library_opens()
+        time.sleep(3)
         shot("photo picker")
         pics = [e for e in els()[0] if re.search(r"photo,|image", e[1] or "", re.I) and e[2][2] < 250 and e[2][1] > 80]
         _, w, h = els()
