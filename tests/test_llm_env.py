@@ -47,17 +47,17 @@ class LlmEnv(unittest.TestCase):
         self.assertEqual(v["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"], "1")
 
     def test_log_shows_the_host_never_the_key(self):
-        out = source(show=False, LLM_BASE_URL="https://user:pw@openrouter.ai/api", LLM_API_KEY="sk-provider",
+        out = source(show=False, LLM_BASE_URL="https://user:pw@provider.example/api", LLM_API_KEY="sk-provider",
                      MODEL="vendor/vision-model")
         self.assertEqual(out.returncode, 0, out.stderr)
-        self.assertEqual(out.stdout.strip(), "Model vendor/vision-model through openrouter.ai")
+        self.assertEqual(out.stdout.strip(), "Model vendor/vision-model through provider.example")
         self.assertNotIn("sk-provider", out.stdout + out.stderr)
         self.assertNotIn("pw", out.stdout + out.stderr)
 
     def test_every_run_uses_the_short_cache_and_only_the_agents_tools(self):
         script = (f'source "{ROOT / "scripts/llm_env.sh"}" || exit 3; '
                   'echo "C=$FORCE_PROMPT_CACHING_5M"; echo "T=$AGENT_TOOLS"; bash -c \'echo "child=$FORCE_PROMPT_CACHING_5M"\'')
-        for env in ({"MODEL": "sonnet"}, {"LLM_BASE_URL": "https://openrouter.ai/api", "LLM_API_KEY": "k", "MODEL": "v/m"}):
+        for env in ({"MODEL": "sonnet"}, {"LLM_BASE_URL": "https://provider.example/api", "LLM_API_KEY": "k", "MODEL": "v/m"}):
             out = subprocess.run(["bash", "-c", script], env={"PATH": os.environ["PATH"], **env}, capture_output=True, text=True)
             self.assertEqual(out.returncode, 0, out.stderr)
             v = values(out)
@@ -71,6 +71,13 @@ class LlmEnv(unittest.TestCase):
             calls = text.count("claude -p")   # Codex CLI gets its tools from codex_agent.py
             self.assertGreater(calls, 0, runner)
             self.assertEqual(text.count('--tools "$AGENT_TOOLS"'), calls, runner)
+
+    def test_openrouter_is_only_for_the_bestie(self):
+        for env in ({"LLM_BASE_URL": "https://openrouter.ai/api", "MODEL": "anthropic/claude-sonnet-5.6"},
+                    {"MODEL": "opencode:openrouter/vendor/model"}):
+            out = source(LLM_API_KEY="k", **env)
+            self.assertEqual(out.returncode, 3, env)
+            self.assertIn("only for the bestie", out.stderr)
 
     def test_missing_key_stops_the_agent(self):
         out = source(LLM_BASE_URL="https://api.moonshot.ai/anthropic", MODEL="provider-model")

@@ -133,6 +133,7 @@ def write(text, by=lambda t: axe("type", t)):
         line(f"note: typed {text!r}, the box had {got!r}")
         if turn == 3 and not got:
             return   # the phone never says what this box holds: the next step will tell
+        tap("", field=True)   # the first tap may not have reached the box
         clear()
     raise LookupError(f"could not type {text!r}")
 
@@ -249,13 +250,15 @@ def enter(number):
     write(number, keys)
     tap("Next", 4)
     need("Enter the code", 15)()
-    for _ in range(3):
-        time.sleep(1.5 * SLOW)
-        keys("777777")   # the sixth digit sends it
-        time.sleep(5 * SLOW)
+    time.sleep(1.5 * SLOW)
+    keys("777777")   # the sixth digit sends it
+    for turn in range(12):   # every digit is a 7: a slow Mac that lost some gets them one by one
+        time.sleep((5 if turn == 0 else 1.5) * SLOW)
         if not find("Enter the code"):
             return
-        clear()
+        if turn == 6:
+            tap("", field=True)
+        keys("7")
     raise LookupError("the code page stayed")
 
 
@@ -394,3 +397,4 @@ if __name__ == "__main__":
         step("sign out, again", t("Account(,.*)?"), t("Sign out", scroll=8, secs=2), need("Sign in with your.*"))
     newcomer("9000002001" if os.environ.get("PERSONA") == "priya" else "9000002002")
     print(f"Walk: {sum(results)} steps ok, {len(results) - sum(results)} failed")
+    sys.exit(0 if all(results) else 1)

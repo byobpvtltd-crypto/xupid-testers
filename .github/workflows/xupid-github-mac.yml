@@ -108,3 +108,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "results-${{ matrix.persona }}", path: results.enc/, retention-days: 14 }
+      - name: Did every step pass?
+        if: always()
+        run: '! grep -rqE "^(FAIL|STOPPED)" results --include=walk.txt && [ -n "$(find results -name walk.txt)" ]'

@@ -399,7 +399,7 @@ def source(**env):
 
 class ModelInput(unittest.TestCase):
     def test_opencode_prefix_picks_opencode(self):
-        for model, name in (("opencode:openrouter/vendor/model", "openrouter/vendor/model"),
+        for model, name in (("opencode:acme/vendor/model", "acme/vendor/model"),
                             ("opencode:opencode-go/kimi-k3", "opencode-go/kimi-k3")):
             out, v = source(MODEL=model, LLM_API_KEY="k", GITHUB_ACTIONS="true")
             self.assertEqual(out.returncode, 0, out.stderr)
@@ -419,7 +419,7 @@ class ModelInput(unittest.TestCase):
             self.assertIn("opencode:<provider>/<model>", out.stderr)
 
     def test_no_key_on_github_stops(self):
-        out, _ = source(MODEL="opencode:openrouter/m", GITHUB_ACTIONS="true")
+        out, _ = source(MODEL="opencode:acme/m", GITHUB_ACTIONS="true")
         self.assertEqual(out.returncode, 3)
         self.assertIn("LLM_API_KEY", out.stderr)
 
@@ -429,7 +429,7 @@ class ModelInput(unittest.TestCase):
         self.assertEqual(v["AGENT_CLI"], "opencode")
 
     def test_opencode_with_llm_base_url_stops(self):
-        out, _ = source(MODEL="opencode:openrouter/m", LLM_API_KEY="k", LLM_BASE_URL="https://x.example/anthropic")
+        out, _ = source(MODEL="opencode:acme/m", LLM_API_KEY="k", LLM_BASE_URL="https://x.example/anthropic")
         self.assertEqual(out.returncode, 3)
         self.assertIn("llm_base_url", out.stderr)
 
