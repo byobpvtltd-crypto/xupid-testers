@@ -62,7 +62,10 @@ def dress():
             c.execute("INSERT INTO connection_reads (connection_id, user_id, last_read_id, read_at) VALUES (?,?,?,?)", (cid, ids[who], last, now))
         meta = next(r["meta"] for r in c.execute("SELECT meta FROM messages WHERE user_id = ? AND kind = 'pitch'", (me,))
                     if json.loads(r["meta"])["other_id"] == ids["Vikram"])
-        c.execute("DELETE FROM messages WHERE user_id = ?", (me,))
+        # what Priya told the bestie first stays; the ready-made introductions after it go
+        first = c.execute("SELECT MIN(id) FROM messages WHERE user_id = ? AND kind = 'pitch'", (me,)).fetchone()[0]
+        c.execute("DELETE FROM messages WHERE user_id = ? AND id >= ?", (me, first))
+        c.execute("UPDATE messages SET created_at = created_at - 86400 WHERE user_id = ?", (me,))
         for i, (role, text) in enumerate(BESTIE):
             c.execute("INSERT INTO messages (user_id, role, content, created_at) VALUES (?,?,?,?)", (me, role, text, now - 900 + i * 60))
         c.execute("INSERT INTO messages (user_id, role, content, created_at, kind, meta) VALUES (?,'assistant',?,?,'pitch',?)",
