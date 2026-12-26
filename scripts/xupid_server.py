@@ -45,11 +45,11 @@ for sub in ("taste", "legal"):
 
 
 
-PUNE = [{"city": "Pune", "state": "Maharashtra", "lat": 18.5204, "lng": 73.8567, "radius_km": 100.0}]
+PUNE = [{"city": "Pune", "state": "Maharashtra", "lat": 18.5204, "lng": 73.8567, "radius_km": 60.0}]
 
 
 async def like_the_real_one(scope, receive, send):
-    """While the file "pune" is there, Xupid is open only within 100 km of Pune. While the file "slow" is there, answers take as long as from a phone far away: on this
+    """While the file "pune" is there, Xupid is open only within 60 km of Pune. While the file "slow" is there, answers take as long as from a phone far away: on this
     Mac they come at once, which hides screens that go wrong while waiting."""
     only = os.path.exists(os.path.join(DATA, "pune"))
     config.LOCATION_REQUIRED, config.LAUNCH_AREAS = only, PUNE if only else []

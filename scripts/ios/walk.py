@@ -338,6 +338,19 @@ def tick(want, scroll=0):
         raise LookupError(f"TAPS IGNORED: could not tick {want}")
 
 
+def turned_away():
+    """Outside Pune: the photo and the intro still come, then the cupid where the bestie would open."""
+    for _ in range(12):
+        if find(".*we're coming.*"):
+            return
+        assert not find("Identity.*"), "the app opened for someone outside Pune"
+        popups(3)
+        if find("Start( .*)?"):
+            tap("Start( .*)?", 2)
+        time.sleep(1)
+    need(".*we're coming.*")()
+
+
 def into_app():
     """Whatever comes between signing in and the bestie: pop-ups, the intro, the taste cards."""
     for _ in range(14):
@@ -545,8 +558,6 @@ def newcomer(number, code, whole=True, outside=False):
         step(f"question: {q}", need(q), no, t("Continue"))
     step("question: faith", need("Your faith.*"), t("Not religious", scroll=2, secs=3), t("Continue"))
     step("question: summary", need("You, and them.*"))
-    if outside:   # not in Pune: the "not in your city yet" page straight after Create account
-        return step("MUMBAI: turned away after Create my account", t("Create my account"), need(".*we're coming.*", 15))
     step("account made", t("Create my account"), need("Your best photo.*", 15))
 
     def photo():
@@ -569,6 +580,8 @@ def newcomer(number, code, whole=True, outside=False):
         need("Change your photo", 15)()
     step("photo chosen", photo)
     step("photos asked at the library", lambda: all_asked(*AFTER_SWIPING, "photo"))
+    if outside:   # everyone finishes their account; only the bestie stays closed
+        return step("MUMBAI: photo saved, then turned away before the bestie", t("Continue", secs=20), lambda: time.sleep(5), turned_away)
     step("photo saved, into the app", t("Continue", secs=20), lambda: time.sleep(5), into_app)
     if not whole:
         return None
