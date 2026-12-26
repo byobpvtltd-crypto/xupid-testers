@@ -130,15 +130,20 @@ def only(text):
 
 def write(text, by=lambda t: axe("type", t), box=0, name=""):
     """Types it, and again from an empty box when a slow Mac lost a key. Says so in walk.txt."""
-    for turn in range(4):
+    for turn in range(6):
         time.sleep(.6 * SLOW)
-        by(text)
+        if turn < 2:
+            by(text)
+        else:   # keys got lost twice: one at a time, with a rest after each
+            for ch in text:
+                axe("type", ch)
+                time.sleep(.3 * SLOW)
         time.sleep(.6 * SLOW)
         got = typed(box)
         if got is None or only(text) in only(got):
             return
         line(f"note: typed {text!r}, the box had {got!r}")
-        if turn == 3 and not got:
+        if turn == 5 and not got:
             return   # the phone never says what this box holds: the next step will tell
         tap(name, field=True)   # the first tap may not have reached the box
         clear()
@@ -188,6 +193,10 @@ def all_asked(*wanted):
         raise LookupError(f"pop-ups that never came: {missing}")
     if early:
         raise LookupError(f"pop-ups that should not have come: {early}")
+    # Notifications come first. Simulators never show that one (the app asks only on a real phone).
+    order = [i for w in ("send you notifications", *AFTER_SWIPING) for i in [next((n for n, a in enumerate(asked) if w in a), None)] if i is not None]
+    if order != sorted(order):
+        raise LookupError(f"pop-ups in the wrong order: {asked}")
 
 
 def popups(secs=20):
