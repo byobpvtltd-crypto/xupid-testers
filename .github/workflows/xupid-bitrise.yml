@@ -6,9 +6,23 @@ on:
     inputs:
       ref: { description: "Commit or branch of the app", default: dev }
       personas: { description: iOS personas, default: "clara,priya,noah" }
+      stop: { description: "Only stop this Bitrise build (its id)", default: "" }
 permissions: { contents: read, actions: read }
 jobs:
+  stop:
+    if: inputs.stop != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - env:
+          BITRISE_API_TOKEN: ${{ secrets.BITRISE_API_TOKEN }}
+          REPO: ${{ github.repository }}
+          BUILD: ${{ inputs.stop }}
+        run: python3 -u scripts/bitrise_run.py stop "$BUILD"
   bitrise:
+    if: inputs.stop == ''
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
@@ -39,6 +53,12 @@ jobs:
           REPO: ${{ github.repository }}
           BRANCH: ${{ github.ref_name }}
         run: python3 -u scripts/bitrise_run.py
+      - name: Cancelled here, so stop Bitrise's Mac too
+        if: cancelled()
+        env:
+          BITRISE_API_TOKEN: ${{ secrets.BITRISE_API_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: test ! -s bitrise_build.txt || python3 -u scripts/bitrise_run.py stop "$(cat bitrise_build.txt)"
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: results-bitrise, path: cm-results/, retention-days: 14, if-no-files-found: warn }

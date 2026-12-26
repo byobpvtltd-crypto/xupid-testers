@@ -41,6 +41,15 @@ def pick(apps, repo):
     return mine[0]["slug"]
 
 
+def stop(build):
+    """Cancelling on GitHub leaves Bitrise's Mac working, so tell Bitrise too. Only this repo's build."""
+    app = pick(call("GET", "/apps?limit=50")["data"], os.environ["REPO"])
+    st = call("GET", f"/apps/{app}/builds/{build}")["data"]["status"]
+    if st == 0:
+        call("POST", f"/apps/{app}/builds/{build}/abort", {"abort_reason": "cancelled on GitHub", "skip_notifications": True})
+    print("stopped" if st == 0 else f"already {STATUS.get(st, st)}")
+
+
 def main():
     app = pick(call("GET", "/apps?limit=50")["data"], os.environ["REPO"])
     out = subprocess.run([sys.executable, "scripts/matrix.py"], env={**os.environ, "PLATFORM": "ios"},
@@ -52,6 +61,8 @@ def main():
         "environments": [{"mapped_to": k, "value": v, "is_expand": False} for k, v in env.items()]}})
     build = made["build_slug"]
     print(f"Started: https://app.bitrise.io/build/{build}", flush=True)
+    with open("bitrise_build.txt", "w") as f:
+        f.write(build)
     seen = None
     while True:
         time.sleep(45)
@@ -73,4 +84,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    stop(sys.argv[2]) if sys.argv[1:2] == ["stop"] else main()

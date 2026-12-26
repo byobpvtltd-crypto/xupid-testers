@@ -11,3 +11,4 @@ __pycache__/
 
 # the TEST_ACCOUNT secret, written for the agent during a run
 test_account.md
+bitrise_build.txt

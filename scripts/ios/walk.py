@@ -172,6 +172,17 @@ def asking():
     return None
 
 
+ASKED = []   # every pop-up answered so far
+
+
+def all_asked():
+    """The pop-ups the phone has to show. Motion too on a real iPhone; a simulator has no motion sensor."""
+    missing = [w for w in ("to use your location", "also use your location", "photo", "track your activity") if not any(w in a.lower() for a in ASKED)]
+    line(f"     pop-ups seen: {' | '.join(ASKED)}")
+    if missing:
+        raise LookupError(f"pop-ups that never came: {missing}")
+
+
 def popups(secs=20):
     """The phone's own questions, each answered yes, until none has come for a while.
     Each is left unanswered for 4 seconds first: another one must not cover it."""
@@ -180,9 +191,6 @@ def popups(secs=20):
         ask = asking()
         if ask:
             shot(f"popup {ask[0][:40]}")
-            if re.search(r"track your activity|motion", ask[0], re.I):   # Xupid asks for neither on iPhone
-                results.append(False)
-                line(f"FAIL pop-up that should not be there: {ask[0]}")
             time.sleep(4)
             now = asking()
             if now and now[0] != ask[0]:
@@ -191,6 +199,7 @@ def popups(secs=20):
             ask = now or ask
             axe("tap", "-x", ask[2], "-y", ask[3])
             seen.append(ask[0])
+            ASKED.append(ask[0])
             end = max(end, time.time() + 7)
         time.sleep(1)
     return seen
@@ -312,6 +321,7 @@ def member():
         relaunch()
         if not step("signed in, second look", into_app):
             return line("STOPPED: not signed in, so the rest was not tried")
+    step("every pop-up came", all_asked)
     for text in ("had a slow sunday with filter coffee", "i love old bookshops"):
         step("bestie message", lambda: tap("", field=True), lambda x=text: write(x), t("Send"), lambda: time.sleep(6), need(f".*{text}.*"), need(EMPTY, 2))
     relaunch()
