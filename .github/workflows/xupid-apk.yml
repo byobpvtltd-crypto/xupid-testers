@@ -34,9 +34,11 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/results"; LOG="$GITHUB_WORKSPACE/results/build.log"
           { npm ci --no-audit --no-fund && npx expo prebuild --platform android --no-install; } >"$LOG" 2>&1 || { echo "::error::prepare failed"; exit 1; }
           # Test-only changes: own app id and name, plain http to the cable, no updates from the internet
+          if [ "${{ inputs.shots }}" != true ]; then
           sed -i "s/applicationId 'com.xupid.app'/applicationId 'com.xupid.app.usbtest'/" android/app/build.gradle
           grep -q "applicationId 'com.xupid.app.usbtest'" android/app/build.gradle || { echo "::error::app id not changed"; exit 1; }
           sed -i 's/>Xupid</>Xupid TEST</' android/app/src/main/res/values/strings.xml
+          fi   # an empty emulator takes the real id, the one google-services.json knows
           python3 - <<'PY'
           import re
           p='android/app/src/main/AndroidManifest.xml'; s=open(p).read()
@@ -58,7 +60,7 @@ jobs:
       - name: Walk
         if: inputs.shots
         uses: reactivecircus/android-emulator-runner@v2
-        env: { APP_ID: com.xupid.app.usbtest }
+        env: { APP_ID: com.xupid.app }
         with:
           api-level: 35
           target: google_apis
