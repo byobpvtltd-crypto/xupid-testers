@@ -66,9 +66,10 @@ def main():
     seen = None
     while True:
         time.sleep(45)
-        st = call("GET", f"/apps/{app}/builds/{build}")["data"]["status"]
+        now = call("GET", f"/apps/{app}/builds/{build}")["data"]
+        st = now["status"]
         if st != seen:
-            print(STATUS.get(st, st), flush=True)
+            print(STATUS.get(st, st), now.get("abort_reason") or "", flush=True)
             seen = st
         if st:
             break
