@@ -386,6 +386,39 @@ def stays_sent(text):
 EMPTY = r"Message to your bestie.*text your bestie.*"
 
 
+def handed_back(text):
+    """A message that wasn't sent is in the box again, and stays theirs to edit."""
+    def go():
+        got = typed()
+        if only(text) not in only(got):
+            raise LookupError(f"not handed back: the box holds {got!r}")
+        tap("", field=True)
+        axe("type", " ok")
+        for _ in range(5):
+            time.sleep(1)
+            got = typed()
+            if len(only(got)) < len(only(text)) + 2:
+                raise LookupError(f"EDIT LOST after the message came back: the box holds {got!r}")
+        line(f"note: edited to {got!r}")
+    return go
+
+
+def not_sent():
+    """Messages that don't go: the server fails, and the coach holds one back."""
+    fail = Path(os.environ["XUPID_TEST_DATA"]) / "fail"
+    text = "how is your week going"
+    fail.touch()
+    try:
+        step("message that fails", lambda: tap("", field=True), clear, lambda: write(text), t("Send"), lambda: time.sleep(3 * SLOW), handed_back(text))
+    finally:
+        fail.unlink()
+    step("the same message, now sent", t("Send"), stays_sent(text), need(".*week.*"))
+    text = "call me on 9000012345"
+    step("message the coach holds", lambda: tap("", field=True), clear, lambda: write(text), t("Send"), need("Edit", 10))
+    step("held message, edited", t("Edit"), lambda: time.sleep(2), handed_back(text))
+    clear()
+
+
 def messages_to_match():
     step("open a chat", t("Chats(,.*)?"), t(r"Open your chat with Rohan.*"), lambda: time.sleep(2))
     if find("Share"):   # each match starts with one question for both
@@ -395,6 +428,7 @@ def messages_to_match():
          need(".*how was your sunday trek.*"))
     step("chat message, last word corrected", lambda: tap("", field=True), lambda: write("i love old bookshops"), t("Send"),
          stays_sent("i love old bookshops"), need(".*i love old bookshops.*"))
+    not_sent()
 
 
 def member():

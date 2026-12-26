@@ -50,6 +50,12 @@ async def like_the_real_one(scope, receive, send):
     Mac they come at once, which hides screens that go wrong while waiting."""
     if scope["type"] == "http" and scope["path"].startswith("/api/") and os.path.exists(os.path.join(DATA, "slow")):
         await asyncio.sleep(.7)
+    if (scope["type"] == "http" and scope["method"] == "POST" and os.path.exists(os.path.join(DATA, "fail"))
+            and scope["path"].startswith("/api/connections/") and scope["path"].endswith("/messages")):
+        # while the file "fail" is there, a message to a match can't be sent
+        await send({"type": "http.response.start", "status": 503, "headers": [(b"content-type", b"application/json")]})
+        await send({"type": "http.response.body", "body": b'{"detail":"Test: not sent."}'})
+        return
     await app(scope, receive, send)
 
 import uvicorn  # noqa: E402
