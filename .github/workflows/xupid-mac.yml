@@ -8,7 +8,7 @@ on:
       ref: { description: "Commit or branch of the app", default: dev }
       personas: { description: iOS personas, default: "priya,noah" }
       model: { description: Tester model, default: "anthropic/claude-sonnet-5.6" }
-      scripted: { description: "A fixed walk with stand-in replies: spends no AI credit", type: boolean, default: false }
+      scripted: { description: "A fixed walk with stand-in replies: spends no AI credit", type: boolean, default: true }
       budget: { description: "Most each tester may spend, USD", default: "0.70" }
 permissions: { contents: read, actions: read }
 jobs:

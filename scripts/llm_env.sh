@@ -12,6 +12,11 @@
 #   not the dozen others Claude Code would describe on every turn
 # - each request carries our own short system prompt (SYSTEM_PROMPT.md), not the
 #   one Claude Code writes for coding work: the brief holds the mission
+
+# Owner rule, 26 Dec 2026: the OpenRouter credit is only for the bestie, never for an AI tester.
+case "${LLM_BASE_URL:-} ${MODEL:-}" in
+  *[Oo]pen[Rr]outer*) echo "OpenRouter is only for the bestie: run the scripted walk instead" >&2; return 1 ;;
+esac
 export FORCE_PROMPT_CACHING_5M="${FORCE_PROMPT_CACHING_5M:-1}"
 AGENT_TOOLS="${AGENT_TOOLS:-Bash,Read,Write,Edit}"
 # shellcheck disable=SC2034  # read by the scripts that source this file, not used here
