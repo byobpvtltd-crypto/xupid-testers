@@ -9,9 +9,9 @@ SLOG="$ROOT/results/server.log"; WLOG="$ROOT/results/worker.log"
 command -v uv >/dev/null || brew install -q uv >/dev/null 2>&1
 ( cd backend/server && uv sync --frozen --extra dev ) > "$ROOT/results/server-setup.log" 2>&1 || { echo "::error::backend install failed"; exit 1; }
 ( cd backend/server && XUPID_ENV=dev XUPID_DB="$XUPID_TEST_DATA/xupid.db" UPLOAD_DIR="$XUPID_TEST_DATA/uploads" SMS_BACKEND=console \
-    uv run --frozen python scripts/seed_dev.py ) >> "$ROOT/results/server-setup.log" 2>&1
-# seed_dev.py may stop at its last step (sample chat lines), after the members and matches exist
-grep -q '^Created 8 people' "$ROOT/results/server-setup.log" && grep -q 'matched Arjun' "$ROOT/results/server-setup.log" \
+    uv run --frozen python "$ROOT/scripts/xupid_seed.py" ) >> "$ROOT/results/server-setup.log" 2>&1
+# Eight members, Priya and Rohan with an open chat, Priya not yet asked about AI, invite codes
+grep -q '^Created 8 people' "$ROOT/results/server-setup.log" && grep -q '^Test members ready: 1 without a yes to AI, 1 open chats' "$ROOT/results/server-setup.log" \
   || { echo "::error::sample members failed"; exit 1; }
 RELAY=""; [ -n "${SCRIPTED:-}" ] && { python3 scripts/xupid_relay.py > /dev/null 2>&1 & RELAY=$!; }
 ( cd backend/server && exec uv run --frozen python "$ROOT/scripts/xupid_server.py" api ) > "$SLOG" 2>&1 &

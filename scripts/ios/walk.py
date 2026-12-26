@@ -106,7 +106,7 @@ def keys(text):
         axe("type", ch)
 
 
-def typed():
+def typed(box=0):
     """What the box in use holds, or None when the phone doesn't say."""
     try:
         tree = json.loads(run("axe", "describe-ui", "--udid", UDID))
@@ -115,7 +115,7 @@ def typed():
     acc = []
     walk(tree, acc)
     boxes = [v for kind, _, v, _ in acc if ("Field" in kind or kind == "TextArea") and isinstance(v, str)]
-    return boxes[0] if boxes else None
+    return boxes[box] if len(boxes) > box else None
 
 
 def clear():
@@ -128,19 +128,19 @@ def only(text):
     return re.sub(r"[^a-z0-9]", "", (text or "").lower())
 
 
-def write(text, by=lambda t: axe("type", t)):
+def write(text, by=lambda t: axe("type", t), box=0, name=""):
     """Types it, and again from an empty box when a slow Mac lost a key. Says so in walk.txt."""
     for turn in range(4):
         time.sleep(.6 * SLOW)
         by(text)
         time.sleep(.6 * SLOW)
-        got = typed()
+        got = typed(box)
         if got is None or only(text) in only(got):
             return
         line(f"note: typed {text!r}, the box had {got!r}")
         if turn == 3 and not got:
             return   # the phone never says what this box holds: the next step will tell
-        tap("", field=True)   # the first tap may not have reached the box
+        tap(name, field=True)   # the first tap may not have reached the box
         clear()
     raise LookupError(f"could not type {text!r}")
 
@@ -175,12 +175,19 @@ def asking():
 ASKED = []   # every pop-up answered so far
 
 
-def all_asked():
-    """The pop-ups the phone has to show. Motion too on a real iPhone; a simulator has no motion sensor."""
-    missing = [w for w in ("to use your location", "also use your location", "photo", "track your activity") if not any(w in a.lower() for a in ASKED)]
+AFTER_SWIPING = ("to use your location", "also use your location", "track your activity")
+
+
+def all_asked(*wanted):
+    """The pop-ups that have to have come by now. Photos only from the photo library; motion never."""
+    asked = [a.lower() for a in ASKED]
+    missing = [w for w in wanted if not any(w in a for a in asked)]
+    early = [w for w in ("photo", "motion", "fitness") if w not in wanted and any(w in a for a in asked)]
     line(f"     pop-ups seen: {' | '.join(ASKED)}")
     if missing:
         raise LookupError(f"pop-ups that never came: {missing}")
+    if early:
+        raise LookupError(f"pop-ups that should not have come: {early}")
 
 
 def popups(secs=20):
@@ -304,17 +311,23 @@ ON_BAR = r"(Identity|Matches|Chats|Account|Talk with your bestie)(,.*)?$"
 
 def into_app():
     """Whatever comes between signing in and the bestie: pop-ups, the intro, the taste cards."""
-    for _ in range(8):
+    for _ in range(14):
         popups(4)
-        if find("Start( .*)?"):
+        if find("One quick yes"):   # an account from before sign-up asked about AI
+            shot("ai consent")
+            tap(r"I agree to.*", left=True)
+            tap("Continue", 3)
+        elif find("Start( .*)?"):
             shot("intro")
             tap("Start( .*)?", 2)
         elif find("Do it later"):
             shot("taste")
             tap("Do it later", 2)
         elif find("Identity.*"):
-            popups(6)
-            return
+            time.sleep(3 * SLOW)   # "Your type" opens over the bestie a moment later
+            popups(5)
+            if not find("Do it later") and find("Identity.*"):
+                return
         time.sleep(1)
     need("Identity.*")()
 
@@ -337,7 +350,7 @@ def member():
         relaunch()
         if not step("signed in, second look", into_app):
             return line("STOPPED: not signed in, so the rest was not tried")
-    step("every pop-up came", all_asked)
+    step("location and tracking asked after the swiping", lambda: all_asked(*AFTER_SWIPING))
     for text in ("had a slow sunday with filter coffee", "i love old bookshops"):
         step("bestie message", lambda: tap("", field=True), lambda x=text: write(x), t("Send"), lambda: time.sleep(6), need(f".*{text}.*"), need(EMPTY, 2))
     relaunch()
@@ -370,10 +383,14 @@ def member():
     step("sign out", t("Account(,.*)?"), t("Sign out", scroll=8, secs=2), lambda: time.sleep(2), need("Sign in with your.*"))
 
 
-def newcomer(number, whole=True):
+def newcomer(number, code, whole=True):
     if not step("new person: code", lambda: enter(number), need("Create your account", 8)):
         return line("STOPPED: no sign-up page, so the rest was not tried")
-    step("new person: name", lambda: tap("", field=True), lambda: write("Meera"), t(r".*18\+.*", left=True), t(r"I agree to.*", left=True))
+    step("new person: name", lambda: tap("", field=True), lambda: write("Meera"))
+    if find("Invite code", field=True):
+        step("new person: invite code", t("Invite code", field=True), lambda: write(code, box=1, name="Invite code"),
+             lambda: axe("key", "40"))   # Return: the unticked boxes are next, and the keyboard goes
+    step("new person: the two boxes", t(r".*18\+.*", left=True, scroll=2), t(r"I agree to.*", left=True, scroll=2))
     step("new person: first question", t("Next"), need("I'm a"))
     for q, pick in (("i am", "Woman"), ("show me", "Man"), ("looking for", "Long-term")):
         step(f"question: {q}", t(pick), t("Continue"))
@@ -404,6 +421,7 @@ def newcomer(number, whole=True):
         tap("From library")
         time.sleep(4)
         popups(3)
+        time.sleep(2)
         shot("photo picker")
         pics = [e for e in els()[0] if re.search(r"photo,|image", e[1] or "", re.I) and e[2][2] < 250 and e[2][1] > 80]
         _, w, h = els()
@@ -420,6 +438,7 @@ def newcomer(number, whole=True):
             axe("tap", "-x", round(w * .885), "-y", round(h - up))
         need("Change your photo", 15)()
     step("photo chosen", photo)
+    step("photos asked at the library", lambda: all_asked(*AFTER_SWIPING, "photo"))
     step("photo saved, into the app", t("Continue", secs=20), lambda: time.sleep(5), into_app)
     if not whole:
         return None
@@ -442,11 +461,11 @@ if __name__ == "__main__":
     slow = Path(os.environ["XUPID_TEST_DATA"]) / "slow"
     slow.touch()
     line("     == sign-up 1: phone Dark, Xupid Automatic, slow server")
-    newcomer("9000002001")
+    newcomer("9000002001", "XUPIDTEST1")
     relaunch()
     step("light, then out", t("Account(,.*)?"), t("Light", scroll=5, secs=2), t("Sign out", scroll=8, secs=2), lambda: time.sleep(3), need("Sign in with your.*"))
     line("     == sign-up 2: phone Dark, Xupid Light, slow server")
-    newcomer("9000002002", whole=False)
+    newcomer("9000002002", "XUPIDTEST2", whole=False)
     slow.unlink()
     print(f"Walk: {sum(results)} steps ok, {len(results) - sum(results)} failed")
     sys.exit(0 if all(results) else 1)

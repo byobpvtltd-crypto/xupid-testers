@@ -1,7 +1,7 @@
 """Xupid's own backend on the test Mac, with made-up members only: nothing here reaches the
 live server. Run from the server/ folder of the app's source.
   python xupid_server.py api | worker
-Settings follow the live server (open sign-up, no city limits). Every login code is 777777,
+Settings follow the live server (invite codes, no city limits). Every login code is 777777,
 only in this script. The 10 PM question opens at noon so testers always find it."""
 import asyncio
 import os
@@ -17,7 +17,7 @@ os.environ.update({
     "XUPID_ENV": "dev", "XUPID_DB": os.path.join(DATA, "xupid.db"),
     "UPLOAD_DIR": os.path.join(DATA, "uploads"), "PUBLIC_BASE_URL": "http://localhost:8000",
     "SMS_BACKEND": "console", "EMAIL_BACKEND": "console",
-    "SIGNUP_MODE": "open", "LAUNCH_CITIES": "", "LAUNCH_AREAS": "[]", "LOCATION_REQUIRED": "false",
+    "SIGNUP_MODE": "invite", "LAUNCH_CITIES": "", "LAUNCH_AREAS": "[]", "LOCATION_REQUIRED": "false",
     "PHOTO_REVEAL": "match", "NIGHTLY_HOUR": "12",
     "LLM_BASE_URL": "https://openrouter.ai/api/v1",
     "LLM_MODEL": "deepseek/deepseek-v4.1-flash-1017", "LLM_MODEL_EXTRACT": "tencent/hy4-flash",
