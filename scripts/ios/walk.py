@@ -45,11 +45,14 @@ def find(want, field=False):
     """The first element on screen whose whole label matches; buttons before plain text."""
     found, w, h = els()
     rx = re.compile(want, re.I)
+    bar = min((e[2][1] for e in found if e[1] in TABS and e[2][1] > h * .8), default=h)
     hits = []
     for kind, label, (x, y, ww, hh) in found:
         cx, cy = x + ww / 2, y + hh / 2
         if not (0 <= cx <= w and 0 <= cy <= h) or (field and "Field" not in kind and kind != "TextArea"):
             continue
+        if cy > bar - 14 and y < bar - 14:
+            continue   # under the tab bar: a tap would hit the bar
         if field and not want or rx.fullmatch(label or ""):
             hits.append((0 if kind in ("Button", "Link", "RadioButton", "CheckBox", "Switch") or field else 1, cx, cy, label, x))
     return min(hits, key=lambda t: t[0]) if hits else None
@@ -73,6 +76,12 @@ def tap(want, secs=12, scroll=0, field=False, left=False):
         hit = wait(want, 1, field)
     if not hit:
         raise LookupError(f"not on screen: {want}")
+    for _ in range(5):   # still scrolling: a tap would only stop it
+        time.sleep(.4)
+        now = find(want, field) or hit
+        if now[1:3] == hit[1:3]:
+            break
+        hit = now
     axe("tap", "-x", round(hit[4] + 14 if left else hit[1]), "-y", round(hit[2]))
     time.sleep(1)
 
@@ -231,22 +240,34 @@ def into_app():
     need("Identity.*")()
 
 
+def opened(row):
+    """The row's page is really in front: its own window, or no tab bar any more."""
+    time.sleep(12 if row in ("Privacy Policy", "Terms") else 2)
+    if row == "Delete account":
+        return need("Delete everything")()
+    if find("Identity.*"):
+        raise LookupError(f"page did not open: {row}")
+
+
+EMPTY = r"Message to your bestie.*text your bestie.*"
+
+
 def member():
     step("sign-in page", need("Sign in with your.*"))
     if not step("signed in", lambda: enter("9000001001"), into_app):
         relaunch()
         if not step("signed in, second look", into_app):
             return line("STOPPED: not signed in, so the rest was not tried")
-    for text in ("had a slow sunday with filter coffee", "my sister is visiting this week"):
-        step("bestie message", lambda: tap("", field=True), lambda x=text: write(x), t("Send"), lambda: time.sleep(6), need(f".*{text}.*"))
+    for text in ("had a slow sunday with filter coffee", "i love old bookshops"):
+        step("bestie message", lambda: tap("", field=True), lambda x=text: write(x), t("Send"), lambda: time.sleep(6), need(f".*{text}.*"), need(EMPTY, 2))
     relaunch()
-    step("relaunch, still signed in", need("Identity.*", 20), need(".*my sister is visiting.*"))
+    step("relaunch, still signed in", need("Identity.*", 20), need(".*i love old bookshops.*"))
     for tab in TABS:
         step(f"tab {tab}", t(f"{tab}(,.*)?"), lambda: time.sleep(2))
         for n in (1, 2, 3):
             step(f"tab {tab} scrolled {n}", swipe)
         swipe(False), swipe(False), swipe(False)
-    step("open a chat", t("Chats(,.*)?"), t(r"Rohan.*"), lambda: time.sleep(2))
+    step("open a chat", t("Chats(,.*)?"), t(r"Open your chat with Rohan.*"), lambda: time.sleep(2))
     step("chat message", lambda: tap("", field=True), lambda: write("filter coffee on saturday then"), t("Send"), lambda: time.sleep(4),
          need(".*filter coffee on saturday then.*"))
     step("chat menu", t("Unmatch, block or report.*"), need("Report.*"))
@@ -254,13 +275,13 @@ def member():
     step("chat again", back)
     relaunch()
     for row in ("Edit profile", "Notifications", "Phone access", "Verification.*", "Safety", "Blocked people",
-                "How Xupid works", "Your type", "Mobile number", "Privacy Policy", "Terms", "Delete account"):
-        step(f"account: {row}", t("Account(,.*)?"), t(f"({row})(,.*)?", scroll=5, secs=2), lambda: time.sleep(2))
+                "How Xupid works", "Mobile number", "Privacy Policy", "Terms", "Delete account"):
+        step(f"account: {row}", t("Account(,.*)?"), t(f"({row})(,.*)?", scroll=5, secs=2), lambda r=row: opened(r))
         step(f"scrolled: {row}", swipe)
         relaunch()
     for look in ("Dark", "Light"):
         step(f"{look} look", t("Account(,.*)?"), t(look, scroll=5, secs=2))
-        step(f"{look} look, bestie", t("Talk(,.*)?"))
+        step(f"{look} look, bestie", t("Talk with your bestie.*"))
     step("put away and back", lambda: axe("button", "home"), lambda: time.sleep(4), lambda: run("xcrun", "simctl", "launch", UDID, APP),
          lambda: time.sleep(3), need("Identity.*"))
     step("sign out", t("Account(,.*)?"), t("Sign out", scroll=8, secs=2), lambda: time.sleep(2), need("Sign in with your.*"))
@@ -284,7 +305,7 @@ def newcomer(number):
         tap("Continue")
     step("question: city", need("Where do you live.*"), city)
     step("question: children", need("Do you want children.*"), t("Yes"), t("Continue"))
-    step("question: height", need("How tall are you.*"), t("Continue"))
+    step("question: height", need("How tall are you.*"), need(".*Meera.*", 3), t("Continue"))
     for q in ("Do you drink.*", "Do you smoke.*", "Weed.*", "Other drugs.*"):
         def no():
             hits = [e for e in els()[0] if re.fullmatch(r"(.*, )?No", e[1] or "")]
@@ -310,10 +331,15 @@ def newcomer(number):
             if find(b):
                 tap(b, 1)
                 time.sleep(3)
+        for up in (71, 40, 24):   # the crop page's own Choose isn't in the element list
+            if wait("Change your photo", 8):
+                return
+            axe("tap", "-x", round(w * .885), "-y", round(h - up))
+        need("Change your photo", 15)()
     step("photo chosen", photo)
     step("photo saved, into the app", t("Continue", secs=20), lambda: time.sleep(5), into_app)
     step("new person: bestie", lambda: tap("", field=True), lambda: write("i love old bookshops"), t("Send"), lambda: time.sleep(6),
-         need(".*i love old bookshops.*"))
+         need(".*i love old bookshops.*"), need(EMPTY, 2))
     relaunch()
     step("new person: relaunch", need("Identity.*", 20))
     for tab in TABS:
@@ -323,5 +349,8 @@ def newcomer(number):
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
     member()
+    if not find("Sign in with your.*"):
+        relaunch()
+        step("sign out, again", t("Account(,.*)?"), t("Sign out", scroll=8, secs=2), need("Sign in with your.*"))
     newcomer("9000002001" if os.environ.get("PERSONA") == "priya" else "9000002002")
     print(f"Walk: {sum(results)} steps ok, {len(results) - sum(results)} failed")
