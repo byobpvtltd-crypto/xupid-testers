@@ -7,11 +7,11 @@ on:
     inputs:
       ref: { description: "Commit or branch of the app", default: dev }
       personas: { description: iOS personas, default: "clara,priya,noah" }
+      app_run: { description: "Run id whose build to reuse, at most a day old (empty = build now)", default: "" }
 permissions: { contents: read, actions: read }
 jobs:
-  build:
-    runs-on: macos-26
-    timeout-minutes: 90
+  plan:
+    runs-on: ubuntu-latest
     outputs: { ios: "${{ steps.m.outputs.ios }}" }
     steps:
       - uses: actions/checkout@v4
@@ -19,6 +19,14 @@ jobs:
       - id: m
         env: { PERSONAS: "${{ inputs.personas }}" }
         run: PLATFORM=ios python3 scripts/matrix.py >> "$GITHUB_OUTPUT"
+
+  build:
+    if: inputs.app_run == ''
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
       - uses: actions/checkout@v4
         with:
           repository: byobpvtltd-crypto/xupid
@@ -57,17 +65,18 @@ jobs:
         with: { name: build-log-ios, path: results.enc/, retention-days: 7 }
 
   walk:
-    needs: build
+    needs: [plan, build]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
     runs-on: macos-26
     timeout-minutes: 90
     strategy:
       fail-fast: false
-      matrix: { include: "${{ fromJSON(needs.build.outputs.ios) }}" }
+      matrix: { include: "${{ fromJSON(needs.plan.outputs.ios) }}" }
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
       - uses: actions/download-artifact@v4
-        with: { name: bundle }
+        with: { name: bundle, run-id: "${{ inputs.app_run || github.run_id }}", github-token: "${{ github.token }}" }
       - name: Unpack
         env: { BUNDLE_PASS: "${{ secrets.ARTIFACT_PASSPHRASE }}" }
         run: bash scripts/xupid_unpack.sh
