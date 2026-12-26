@@ -96,7 +96,7 @@ def tap(want, secs=12, scroll=0, field=False, left=False):
 
 def swipe(down=True, short=False):
     _, w, h = els()
-    a, b = (h * .6, h * .45) if short else (h * .7, h * .3) if down else (h * .3, h * .7)
+    a, b = ((h * .6, h * .45) if down else (h * .45, h * .6)) if short else (h * .7, h * .3) if down else (h * .3, h * .7)
     axe("swipe", "--start-x", round(w / 2), "--start-y", round(a), "--end-x", round(w / 2), "--end-y", round(b), "--duration", "0.4")
     time.sleep(.8)
 
@@ -617,8 +617,38 @@ def newcomer(number, code, whole=True, outside=False):
         step(f"new person: {tab}", t(f"{tab}(,.*)?"), lambda: time.sleep(1))
 
 
+def store():
+    """The screens for the App Store pictures: Priya's, with the first-visit notes put away."""
+    run("xcrun", "simctl", "status_bar", UDID, "override", "--time", "9:41", "--dataNetwork", "wifi", "--wifiMode", "active", "--wifiBars", "3",
+        "--cellularMode", "active", "--cellularBars", "4", "--batteryState", "charged", "--batteryLevel", "100")
+    step("sign-in page", need("Sign in with your.*"))
+    step("signed in", lambda: enter("9000001001"), into_app)
+
+    def notes():
+        for _ in range(3):
+            if find("Got it"):
+                tap("Got it", 2)
+                time.sleep(1.5)
+    for tab in TABS:
+        step(f"store note {tab}", t(f"{tab}(,.*)?"), lambda: time.sleep(2), notes)
+    step("store note bestie", t("Talk with your bestie.*"), lambda: time.sleep(2), notes)
+    relaunch()
+    step("store bestie", need("Identity.*", 20), lambda: time.sleep(4))
+    for tab in ("Identity", "Matches", "Account"):
+        step(f"store {tab}", t(f"{tab}(,.*)?"), lambda: time.sleep(4))
+        for n in (1, 2, 3):
+            step(f"store {tab} down {n}", lambda: swipe(short=True), lambda: time.sleep(3))   # the scroll bar fades
+    step("store chats", t("Chats(,.*)?"), lambda: time.sleep(3))
+    step("store chat", t(r"Open your chat with Rohan.*"), lambda: time.sleep(4), notes)
+    step("store chat, settled", lambda: time.sleep(4))
+    step("store chat up", lambda: swipe(False, short=True), lambda: time.sleep(3))
+
+
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
+    if os.environ.get("ONLY") == "store":
+        store()
+        sys.exit(0 if all(results) else 1)
     if os.environ.get("ONLY") == "signups":
         step("sign-in page", need("Sign in with your.*"))
     else:

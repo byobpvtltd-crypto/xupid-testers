@@ -38,3 +38,8 @@ with db.get_conn() as conn:
     n = conn.execute("UPDATE users SET ai_consent_at = NULL WHERE phone LIKE ?", (f"%{PRIYA}",)).rowcount
     pairs = conn.execute("SELECT COUNT(*) FROM connections").fetchone()[0]
 print(f"Test members ready: {n} without a yes to AI, {pairs} open chats")
+if os.environ.get("ONLY") == "store":
+    from pathlib import Path
+    sys.path.insert(0, os.environ.get("STORE_SCRIPTS") or str(Path(__file__).resolve().parent))
+    import xupid_store
+    xupid_store.dress()

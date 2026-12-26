@@ -6,7 +6,7 @@ on:
     inputs:
       ref: { description: "Commit or branch of the app", default: dev }
       personas: { description: iOS personas, default: "clara,priya,noah" }
-      only: { description: "Only these parts (sent, signups)", default: "" }
+      only: { description: "Only these parts (sent, signups, store)", default: "" }
       stop: { description: "Only stop this Bitrise build (its id)", default: "" }
 permissions: { contents: read, actions: read }
 jobs:
