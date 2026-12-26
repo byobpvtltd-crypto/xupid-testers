@@ -200,7 +200,8 @@ def rest(secs=3):
 
 def picker():
     """The photo library opens straight away: no permission question."""
-    tap(r"\+ Add photo|Add a photo.*|Add photos?.*|.*from library|.*library.*", 6, scroll=2)
+    tap(r"\+ Add photo|Add a photo.*|Add photos?.*", 6, scroll=2)
+    tap("Choose from library", 5)
     time.sleep(4)
     seen = els()
     if any("permissioncontroller" in e[2] for e in seen):
@@ -215,7 +216,7 @@ def sent():
     adb("shell", "input", "text", "sunday%sworks")
     time.sleep(1)
     shot("typing in a chat")
-    tap("Send.*", 5)
+    tap("Send", 5)   # not "Send a sticker or GIF"
     need(".*sunday works.*", 8)()
 
 
