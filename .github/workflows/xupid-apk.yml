@@ -6,6 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       ref: { description: "Commit or branch of the app", default: dev }
+      real_id: { description: "Keep the real app id: alerts only reach that one. Replaces the installed Xupid", type: boolean, default: false }
 permissions: { contents: read }
 jobs:
   apk:
@@ -28,13 +29,17 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Build
         working-directory: src/mobile
-        env: { CI: "1", EXPO_PUBLIC_API_URL: "http://localhost:8000", EXPO_PUBLIC_WEB_URL: "http://localhost:8000", EXPO_NO_TELEMETRY: "1" }
+        env: { CI: "1", EXPO_PUBLIC_API_URL: "http://localhost:8000", EXPO_PUBLIC_WEB_URL: "http://localhost:8000", EXPO_NO_TELEMETRY: "1", REAL_ID: "${{ inputs.real_id }}" }
         run: |
           mkdir -p "$GITHUB_WORKSPACE/results"; LOG="$GITHUB_WORKSPACE/results/build.log"
           { npm ci --no-audit --no-fund && npx expo prebuild --platform android --no-install; } >"$LOG" 2>&1 || { echo "::error::prepare failed"; exit 1; }
           # Test-only changes: own app id and name, plain http to the cable, no updates from the internet
-          sed -i "s/applicationId 'com.xupid.app'/applicationId 'com.xupid.app.usbtest'/" android/app/build.gradle
-          grep -q "applicationId 'com.xupid.app.usbtest'" android/app/build.gradle || { echo "::error::app id not changed"; exit 1; }
+          if [ "$REAL_ID" = true ]; then
+            grep -q "com.google.gms.google-services" android/app/build.gradle && test -f android/app/google-services.json || { echo "::error::Firebase not set up"; exit 1; }
+          else
+            sed -i "s/applicationId 'com.xupid.app'/applicationId 'com.xupid.app.usbtest'/" android/app/build.gradle
+            grep -q "applicationId 'com.xupid.app.usbtest'" android/app/build.gradle || { echo "::error::app id not changed"; exit 1; }
+          fi
           sed -i 's/>Xupid</>Xupid TEST</' android/app/src/main/res/values/strings.xml
           python3 - <<'PY'
           import re
