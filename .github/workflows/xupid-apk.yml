@@ -39,6 +39,8 @@ jobs:
           else
             sed -i "s/applicationId 'com.xupid.app'/applicationId 'com.xupid.app.usbtest'/" android/app/build.gradle
             grep -q "applicationId 'com.xupid.app.usbtest'" android/app/build.gradle || { echo "::error::app id not changed"; exit 1; }
+            # Firebase knows only the real id; the build refuses a file without this one. No alerts here.
+            [ ! -f android/app/google-services.json ] || sed -i 's/"com.xupid.app"/"com.xupid.app.usbtest"/' android/app/google-services.json
           fi
           sed -i 's/>Xupid</>Xupid TEST</' android/app/src/main/res/values/strings.xml
           python3 - <<'PY'
