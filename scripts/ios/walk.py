@@ -283,6 +283,13 @@ def need(want, secs=12):
     return go
 
 
+def gone(want):
+    def go():
+        if find(want):
+            raise LookupError(f"still there: {want}")
+    return go
+
+
 def t(want, **k):
     return lambda: tap(want, **k)
 
@@ -332,9 +339,30 @@ def into_app():
     need("Identity.*")()
 
 
+def bar_shot(name="bar.png"):
+    run("xcrun", "simctl", "io", UDID, "screenshot", "--type=png", str(OUT / name))
+    return OUT / name
+
+
+def same_bar(a, b):
+    """Is the strip with the tab bar the same in both pictures? A page over the app covers it."""
+    from PIL import Image, ImageChops
+    strips = []
+    for p in (a, b):
+        with Image.open(p) as im:
+            w, h = im.size
+            strips.append(im.convert("L").crop((0, round(h * .9), w, round(h * .94))).resize((120, 12)))
+    seen = ImageChops.difference(*strips).histogram()
+    return sum(seen[24:]) < .1 * sum(seen)
+
+
 def opened(row):
     """The row's page is really in front: its own window, or no tab bar any more."""
     time.sleep(12 if row in ("Privacy Policy", "Terms") else 2)
+    if row in ("Privacy Policy", "Terms"):   # the phone's own browser: its text isn't in the list, so look
+        if same_bar(OUT / "bar.png", bar_shot("now.png")):
+            raise LookupError(f"page did not open: {row}")
+        return None
     if row == "Delete account":
         return need("Delete everything")()
     if find("Talk with your bestie.*"):
@@ -362,8 +390,8 @@ def member():
         swipe(False), swipe(False), swipe(False)
     step("open a chat", t("Chats(,.*)?"), t(r"Open your chat with Rohan.*"), lambda: time.sleep(2))
     if find("Share"):   # each match starts with one question for both
-        step("chat question answered", lambda: tap("", field=True), lambda: write("filter coffee on saturday then"), t("Share"),
-             lambda: time.sleep(4), need(".*filter coffee on saturday then.*"))
+        step("chat question answered", lambda: tap("", field=True), lambda: write("filter coffee, because my nani makes it every sunday morning"), t("Share"),
+             lambda: time.sleep(4), gone("Share"), need(".*my nani makes it every sunday morning.*"))
     step("chat message", lambda: tap("", field=True), lambda: write("how was your sunday trek"), t("Send"), lambda: time.sleep(4),
          need(".*how was your sunday trek.*"))
     step("chat menu", t("Unmatch, block or report.*"), need("Report.*"))
@@ -372,7 +400,7 @@ def member():
     relaunch()
     for row in ("Edit profile", "Notifications", "Phone access", "Verification.*", "Safety", "Blocked people",
                 "How Xupid works", "Mobile number", "Privacy Policy", "Terms", "Delete account"):
-        step(f"account: {row}", t("Account(,.*)?"), t(f"({row})(,.*)?", scroll=5, secs=2), lambda r=row: opened(r))
+        step(f"account: {row}", t("Account(,.*)?"), bar_shot, t(f"({row})(,.*)?", scroll=5, secs=2), lambda r=row: opened(r))
         step(f"scrolled: {row}", swipe)
         relaunch()
     for look in ("Dark", "Light", "Automatic"):
@@ -467,5 +495,7 @@ if __name__ == "__main__":
     line("     == sign-up 2: phone Dark, Xupid Light, slow server")
     newcomer("9000002002", "XUPIDTEST2", whole=False)
     slow.unlink()
+    for name in ("bar.png", "now.png"):
+        (OUT / name).unlink(missing_ok=True)
     print(f"Walk: {sum(results)} steps ok, {len(results) - sum(results)} failed")
     sys.exit(0 if all(results) else 1)
