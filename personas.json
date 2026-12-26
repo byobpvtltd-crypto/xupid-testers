@@ -432,7 +432,7 @@
     ],
     "device": {
       "simulator": "iPhone 16",
-      "ios": 18,
+      "ios": 26,
       "text_size": "medium",
       "theme": "dark"
     }

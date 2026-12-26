@@ -327,17 +327,24 @@ TABS = ["Identity", "Matches", "Chats", "Account"]
 ON_BAR = r"(Identity|Matches|Chats|Account|Talk with your bestie)(,.*)?$"
 
 
+def tick(want, scroll=0):
+    """Ticks a box and makes sure it is ticked: its name then starts with a tick."""
+    for _ in range(4):
+        if find("✓, " + want):
+            return
+        tap(want, left=True, scroll=scroll)
+        time.sleep(1 * SLOW)
+    if not find("✓, " + want):
+        raise LookupError(f"TAPS IGNORED: could not tick {want}")
+
+
 def into_app():
     """Whatever comes between signing in and the bestie: pop-ups, the intro, the taste cards."""
     for _ in range(14):
         popups(4)
         if find("One quick yes"):   # an account from before sign-up asked about AI
             shot("ai consent")
-            for _ in range(4):   # a slow Mac can lose the tap; a ticked box is named "✓, I agree to..."
-                if find(r"✓, I agree to.*"):
-                    break
-                tap(r"I agree to.*", left=True)
-                time.sleep(2 * SLOW)
+            tick("I agree to.*")
             tap("Continue", 3)
             time.sleep(3 * SLOW)
         elif find("Start( .*)?"):
@@ -451,7 +458,7 @@ def member():
     step("sign-in page", need("Sign in with your.*"))
     if not step("signed in", lambda: enter("9000001001"), into_app):
         relaunch()
-        if not step("signed in, second look", into_app):
+        if not step("signed in, second look", lambda: enter("9000001001") if find("Sign in with your.*") else None, into_app):
             return line("STOPPED: not signed in, so the rest was not tried")
     step("location and tracking asked after the swiping", lambda: all_asked(*AFTER_SWIPING))
     for text in ("had a slow sunday with filter coffee", "i love old bookshops"):
@@ -512,8 +519,9 @@ def newcomer(number, code, whole=True):
     if find("Invite code", field=True):
         step("new person: invite code", t("Invite code", field=True), lambda: write(code, box=1, name="Invite code"),
              lambda: axe("key", "40"))   # Return: the unticked boxes are next, and the keyboard goes
-    step("new person: the two boxes", t(r".*18\+.*", left=True, scroll=2), t(r"I agree to.*", left=True, scroll=2))
-    step("new person: first question", t("Next"), need("I'm a"))
+    step("new person: the two boxes", lambda: tick(r"I'm 18\+.*", 2), lambda: tick("I agree to.*", 2))
+    if not step("new person: first question", t("Next"), need("I'm a")):
+        return line("STOPPED: the questions never came, so the rest was not tried")
     for q, pick in (("i am", "Woman"), ("show me", "Man"), ("looking for", "Long-term")):
         step(f"question: {q}", t(pick), t("Continue"))
     step("question: birthday", need("When's your birthday.*"), lambda: time.sleep(1.5 * SLOW), lambda: keys("09031999"), t("Continue"), t("Yes, that's me"))
