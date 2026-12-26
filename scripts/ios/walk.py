@@ -509,7 +509,7 @@ def member():
 
 
 def library_opens(secs=12):
-    """One tap on "From library" has to be enough, also when the phone asks about Photos first.
+    """One tap on the plus has to be enough, also when the phone asks about Photos first.
     The library isn't in the element list, so look: it covers most of the page. (The page behind
     keeps its size in that list on iOS 26.)"""
     from PIL import Image, ImageChops
@@ -517,9 +517,10 @@ def library_opens(secs=12):
     def small(name):
         with Image.open(bar_shot(name)) as im:
             return im.convert("L").resize((60, 120))
-    need("From library")()
+    plus = "Choose a photo from your library"
+    need(plus)()
     page = small("bar.png")
-    tap("From library")
+    tap(plus)
     popups(6)
     end = time.time() + secs * SLOW
     while time.time() < end:
@@ -530,7 +531,7 @@ def library_opens(secs=12):
     results.append(False)
     shot("library did not open")
     line("FAIL LIBRARY DID NOT OPEN BY ITSELF after one tap; tapping again to go on")
-    tap("From library")
+    tap(plus)
     return False
 
 
