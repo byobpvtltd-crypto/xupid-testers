@@ -33,10 +33,12 @@ jobs:
           nproc; free -m | head -2; LOG="$RUNNER_TEMP/build.log"
           { npm ci --no-audit --no-fund && npx expo prebuild --platform android --no-install; } >"$LOG" 2>&1 || { echo "::error::prepare failed"; exit 1; }
           sudo swapoff -a   # Expo's machine has none to fall back on
-          ( while sleep 5; do echo "$(free -m | awk '/Mem:/{print $3}') $(pgrep -c clang)"; done ) > "$RUNNER_TEMP/mem.txt" & W=$!
+          ( TOP=0; while sleep 5; do U=$(free -m | awk '/Mem:/{print $3}'); echo "$U $(pgrep -c clang)"; if [ "$U" -gt "$TOP" ]; then TOP=$U; { tail -1 "$LOG"; ps -eo rss,comm --sort=-rss | head -12; ps -eo args | grep -oE "node_modules/[^ ]*/android/\.cxx|app/\.cxx" | sort | uniq -c; } > "$RUNNER_TEMP/peak.txt" 2>/dev/null; fi; done ) > "$RUNNER_TEMP/mem.txt" & W=$!
           CODE=0; ( cd android && ./gradlew :app:bundleRelease ) >>"$LOG" 2>&1 || CODE=$?
           kill $W; echo "most memory used: $(sort -n "$RUNNER_TEMP/mem.txt" | tail -1 | cut -d' ' -f1) MB; most C++ compilers at once: $(cut -d' ' -f2 "$RUNNER_TEMP/mem.txt" | sort -n | tail -1)"
           grep -E "FAILED|disappeared|went wrong" -A4 "$LOG" | grep -oE "Task :[A-Za-z0-9_:.-]+.*FAILED|daemon disappeared|Execution failed[^/]*" | head -5
+          echo "--- at the peak"; cut -c1-160 "$RUNNER_TEMP/peak.txt"
+          echo "--- limited to 2:"; find . android -name build.ninja -path "*.cxx*" 2>/dev/null | sort -u | while read f; do echo "$(grep -c "pool = cpp" "$f") of $(grep -c "^build .*: CXX_COMPILER" "$f") ${f:0:110}"; done
           ls -l android/app/build/outputs/bundle/release/ | awk '{print $5,$9}'; exit $CODE
   apk:
     if: ${{ !inputs.bundle }}
