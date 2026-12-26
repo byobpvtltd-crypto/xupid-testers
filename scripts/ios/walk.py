@@ -46,13 +46,15 @@ def find(want, field=False):
     """The first element on screen whose whole label matches; buttons before plain text."""
     found, w, h = els()
     rx = re.compile(want, re.I)
-    bar = min((e[2][1] for e in found if e[1] in TABS and e[2][1] > h * .8), default=h)
+    tabs = any(e[1] in TABS and e[2][1] > h * .8 for e in found)
+    # what lies over the bottom of the page: the tab bar, or a sign-up page's Continue button
+    bar = min((e[2][1] for e in found if e[2][1] > h * .8 and (e[1] in TABS or e[1] == "Continue" and e[0] == "Button")), default=h)
     hits = []
     for kind, label, (x, y, ww, hh) in found:
         cx, cy = x + ww / 2, y + hh / 2
         if not (0 <= cx <= w and 0 <= cy <= h) or (field and "Field" not in kind and kind != "TextArea"):
             continue
-        if cy > bar - 14 and y < bar - 14:
+        if cy > bar - 14 and (y < bar - 14 or tabs and not re.match(ON_BAR, label or "")):
             continue   # under the tab bar: a tap would hit the bar
         if field and not want or rx.fullmatch(label or ""):
             hits.append((0 if kind in ("Button", "Link", "RadioButton", "CheckBox", "Switch") or field else 1, cx, cy, label, x))
@@ -77,19 +79,24 @@ def tap(want, secs=12, scroll=0, field=False, left=False):
         hit = wait(want, 1, field)
     if not hit:
         raise LookupError(f"not on screen: {want}")
-    for _ in range(5):   # still scrolling: a tap would only stop it
+    for _ in range(8):   # still scrolling: a tap would only stop it
         time.sleep(.4)
-        now = find(want, field) or hit
-        if now[1:3] == hit[1:3]:
+        now = find(want, field)
+        if not now:   # it came to rest under the tab bar: a tap there would change tabs
+            swipe(short=True)
+            now = wait(want, 2, field) or hit
+        elif now[1:3] == hit[1:3]:
             break
         hit = now
+    else:
+        raise LookupError(f"never came to rest: {want}")
     axe("tap", "-x", round(hit[4] + 14 if left else hit[1]), "-y", round(hit[2]))
     time.sleep(1)
 
 
-def swipe(down=True):
+def swipe(down=True, short=False):
     _, w, h = els()
-    a, b = (h * .7, h * .3) if down else (h * .3, h * .7)
+    a, b = (h * .6, h * .45) if short else (h * .7, h * .3) if down else (h * .3, h * .7)
     axe("swipe", "--start-x", round(w / 2), "--start-y", round(a), "--end-x", round(w / 2), "--end-y", round(b), "--duration", "0.4")
     time.sleep(.8)
 
@@ -264,6 +271,7 @@ def enter(number):
 
 HOME = r"text your bestie.*|message your bestie.*|message"
 TABS = ["Identity", "Matches", "Chats", "Account"]
+ON_BAR = r"(Identity|Matches|Chats|Account|Talk with your bestie)(,.*)?$"
 
 
 def into_app():
@@ -288,7 +296,7 @@ def opened(row):
     time.sleep(12 if row in ("Privacy Policy", "Terms") else 2)
     if row == "Delete account":
         return need("Delete everything")()
-    if find("Identity.*"):
+    if find("Talk with your bestie.*"):
         raise LookupError(f"page did not open: {row}")
 
 
@@ -311,8 +319,11 @@ def member():
             step(f"tab {tab} scrolled {n}", swipe)
         swipe(False), swipe(False), swipe(False)
     step("open a chat", t("Chats(,.*)?"), t(r"Open your chat with Rohan.*"), lambda: time.sleep(2))
-    step("chat message", lambda: tap("", field=True), lambda: write("filter coffee on saturday then"), t("Send"), lambda: time.sleep(4),
-         need(".*filter coffee on saturday then.*"))
+    if find("Share"):   # each match starts with one question for both
+        step("chat question answered", lambda: tap("", field=True), lambda: write("filter coffee on saturday then"), t("Share"),
+             lambda: time.sleep(4), need(".*filter coffee on saturday then.*"))
+    step("chat message", lambda: tap("", field=True), lambda: write("how was your sunday trek"), t("Send"), lambda: time.sleep(4),
+         need(".*how was your sunday trek.*"))
     step("chat menu", t("Unmatch, block or report.*"), need("Report.*"))
     step("report page", t("Report.*"))
     step("chat again", back)
@@ -356,7 +367,7 @@ def newcomer(number):
             axe("tap", "-x", round(x + w / 2), "-y", round(y + h / 2))
             time.sleep(.6)
         step(f"question: {q}", need(q), no, t("Continue"))
-    step("question: faith", need("Your faith.*"), t("Not religious"), t("Continue"))
+    step("question: faith", need("Your faith.*"), t("Not religious", scroll=2, secs=3), t("Continue"))
     step("question: summary", need("You, and them.*"))
     step("account made", t("Create my account"), need("Your best photo.*", 15))
 
@@ -384,7 +395,7 @@ def newcomer(number):
     step("new person: bestie", lambda: tap("", field=True), lambda: write("i love old bookshops"), t("Send"), lambda: time.sleep(6),
          need(".*i love old bookshops.*"), need(EMPTY, 2))
     relaunch()
-    step("new person: relaunch", need("Identity.*", 20))
+    step("new person: relaunch", lambda: time.sleep(3), into_app)
     for tab in TABS:
         step(f"new person: {tab}", t(f"{tab}(,.*)?"), lambda: time.sleep(1))
 
