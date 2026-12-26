@@ -324,8 +324,13 @@ def into_app():
         popups(4)
         if find("One quick yes"):   # an account from before sign-up asked about AI
             shot("ai consent")
-            tap(r"I agree to.*", left=True)
+            for _ in range(4):   # a slow Mac can lose the tap; a ticked box is named "✓, I agree to..."
+                if find(r"✓, I agree to.*"):
+                    break
+                tap(r"I agree to.*", left=True)
+                time.sleep(2 * SLOW)
             tap("Continue", 3)
+            time.sleep(3 * SLOW)
         elif find("Start( .*)?"):
             shot("intro")
             tap("Start( .*)?", 2)
