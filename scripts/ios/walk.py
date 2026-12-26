@@ -180,6 +180,9 @@ def popups(secs=20):
         ask = asking()
         if ask:
             shot(f"popup {ask[0][:40]}")
+            if re.search(r"track your activity|motion", ask[0], re.I):   # Xupid asks for neither on iPhone
+                results.append(False)
+                line(f"FAIL pop-up that should not be there: {ask[0]}")
             time.sleep(4)
             now = asking()
             if now and now[0] != ask[0]:
