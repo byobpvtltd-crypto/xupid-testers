@@ -419,6 +419,11 @@ def stays_sent(text):
     return go
 
 
+def said(text):
+    """The sent message on screen, its last word perhaps corrected by the phone ("bookshop's")."""
+    return f".*{text[:-1]}.?{text[-1]}.*"
+
+
 EMPTY = r"Message to your bestie.*text your bestie.*"
 
 
@@ -463,7 +468,7 @@ def messages_to_match():
     step("chat message", lambda: tap("", field=True), lambda: write("how was your sunday trek"), t("Send"), lambda: time.sleep(4),
          need(".*how was your sunday trek.*"))
     step("chat message, last word corrected", lambda: tap("", field=True), lambda: write("i love old bookshops"), t("Send"),
-         stays_sent("i love old bookshops"), need(".*i love old bookshops.*"))
+         stays_sent("i love old bookshops"), need(said("i love old bookshops")))
     not_sent()
 
 
@@ -475,11 +480,11 @@ def member():
             return line("STOPPED: not signed in, so the rest was not tried")
     step("location and tracking asked after the swiping", lambda: all_asked(*AFTER_SWIPING))
     for text in ("had a slow sunday with filter coffee", "i love old bookshops"):
-        step("bestie message", lambda: tap("", field=True), lambda x=text: write(x), t("Send"), stays_sent(text), need(f".*{text}.*"), need(EMPTY, 2))
+        step("bestie message", lambda: tap("", field=True), lambda x=text: write(x), t("Send"), stays_sent(text), need(said(text)), need(EMPTY, 2))
     if os.environ.get("ONLY") == "sent":
         return messages_to_match()
     relaunch()
-    step("relaunch, still signed in", need("Identity.*", 20), need(".*i love old bookshops.*"))
+    step("relaunch, still signed in", need("Identity.*", 20), need(said("i love old bookshops")))
     for tab in TABS:
         step(f"tab {tab}", t(f"{tab}(,.*)?"), lambda: time.sleep(2))
         for n in (1, 2, 3):
@@ -505,17 +510,21 @@ def member():
 
 def library_opens(secs=12):
     """One tap on "From library" has to be enough, also when the phone asks about Photos first.
-    The library itself isn't in the element list, but the page behind it shrinks."""
-    def width():
-        return next((e[2][2] for e in els()[0] if e[1] == "From library"), None)
+    The library isn't in the element list, so look: it covers most of the page. (The page behind
+    keeps its size in that list on iOS 26.)"""
+    from PIL import Image, ImageChops
+
+    def small(name):
+        with Image.open(bar_shot(name)) as im:
+            return im.convert("L").resize((60, 120))
     need("From library")()
-    wide = width()
+    page = small("bar.png")
     tap("From library")
     popups(6)
     end = time.time() + secs * SLOW
     while time.time() < end:
-        now = width()
-        if now and now < wide * .96:
+        seen = ImageChops.difference(page, small("now.png")).histogram()
+        if sum(seen[4:]) > .4 * sum(seen) and not popups(1):
             return True
         time.sleep(.7)
     results.append(False)
@@ -586,7 +595,7 @@ def newcomer(number, code, whole=True, outside=False):
     if not whole:
         return None
     step("new person: bestie", lambda: tap("", field=True), lambda: write("i love old bookshops"), t("Send"), lambda: time.sleep(6),
-         need(".*i love old bookshops.*"), need(EMPTY, 2))
+         need(said("i love old bookshops")), need(EMPTY, 2))
     relaunch()
     step("new person: relaunch", lambda: time.sleep(3), into_app)
     for tab in TABS:
@@ -608,12 +617,13 @@ if __name__ == "__main__":
     line("     == sign-up 1: phone Dark, Xupid Automatic, slow server")
     newcomer("9000002001", "XUPIDTEST1")
     relaunch()
+    into_app()   # the "Your type" cards open over the app again
     step("light, then out", t("Account(,.*)?"), t("Light", scroll=5, secs=2), t("Sign out", scroll=8, secs=2), lambda: time.sleep(3), need("Sign in with your.*"))
     line("     == sign-up 2: phone Dark, Xupid Light, slow server")
     newcomer("9000002002", "XUPIDTEST2", whole=False)
     pune = slow.with_name("pune")
     line("     == sign-up 3: Pune only, and this phone is in Mumbai")
-    step("out again", t("Account(,.*)?"), t("Sign out", scroll=8, secs=2), lambda: time.sleep(3), need("Sign in with your.*"))
+    step("out again", into_app, t("Account(,.*)?"), t("Sign out", scroll=8, secs=2), lambda: time.sleep(3), need("Sign in with your.*"))
     pune.touch()
     run("xcrun", "simctl", "location", UDID, "set", "19.0760,72.8777")
     relaunch()
