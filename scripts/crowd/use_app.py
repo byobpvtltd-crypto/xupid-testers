@@ -495,8 +495,11 @@ class Person:
 
     async def goodbye(self):
         p, how = self.page, self.i % 5
-        if how in (1, 2, 3) and self.partner:
+        if how in (1, 2, 3) and self.wrote:
             async with self.step({1: "report and block", 2: "unmatch", 3: "block"}[how]):
+                await self.tab("Chats")
+                if not await self.there(p.get_by_role("button", name=re.compile("^Open your chat with ")).locator("visible=true").first, 5000):
+                    raise Skip("everyone they matched had already left")
                 await self.open_chat()
                 who = self.partner
                 await p.get_by_label(re.compile("^Unmatch, block or report")).last.click()
@@ -513,8 +516,11 @@ class Person:
                 await self.words(re.compile("^(You unmatched|.* is blocked|.*[Rr]eport)")).wait_for()
                 await self.reopen("/chats")
                 await p.wait_for_timeout(2500)
-                left = p.get_by_label(f"Open your chat with {who}").locator("visible=true")
-                self.note("chats left with that name", "ok", await left.count())
+                await p.goto(self.chat_url)          # the old chat must not open again
+                await self.words("This conversation has ended.").wait_for()
+                if how != 2:
+                    await p.goto(APP + "/blocked")
+                    await self.words(who).wait_for()
         if how == 4:
             async with self.step("delete the account"):
                 await self.tab("Account")
@@ -530,9 +536,9 @@ class Person:
                 await self.words("Sign out").click()
                 await self.sign_in()
                 await self.el("tab", "Account").wait_for(timeout=30000)
-                await self.tab("Chats")
-                if self.partner:
-                    await p.get_by_role("button", name=re.compile("^Open your chat with ")).locator("visible=true").first.wait_for()
+                await self.reopen()
+                last = random.Random(self.phone + "s").sample(SAYS, 7)[-1]
+                await self.words(last).wait_for()      # their bestie chat came back with them
 
 
 async def visit(me, browser, gate, ends):
@@ -588,7 +594,7 @@ async def visit(me, browser, gate, ends):
                 await me.chats(ends - 220)
             for name, seen in (("answer the shared question", me.asked), ("write to a match", me.wrote), ("a match's message arrives", me.got)):
                 me.note(name, "ok" if seen else "skipped", f"{len(seen)} chats")
-            if k == 9:
+            if k in (0, 9, 13):
                 async with me.step("a cruel message gets a warning"):
                     if not me.wrote:
                         raise Skip("no open chat")

@@ -4,6 +4,7 @@
 set -uo pipefail
 ROOT=$PWD; mkdir -p results
 export XUPID_TEST_DATA="$RUNNER_TEMP/data" SCRIPTED=1 RELAY_MATCH=1; mkdir -p "$XUPID_TEST_DATA/uploads"
+[ $((SHARD % 2)) = 1 ] && export COACH_OFF=1   # half the groups as on the live server
 # Everyone here shares one address, which real people don't, so the per-address limits are raised.
 export RATE_LIMIT_SIGNUP_MAX=1000 RATE_LIMIT_CHAT_MINUTE_MAX=60 RATE_LIMIT_PHONE_SEND_IP_MAX=1000 RATE_LIMIT_PHONE_SEND_ALL_MAX=1000 \
   RATE_LIMIT_PHONE_SEND_ALL_DAY_MAX=5000 MATCH_AUTO_INTERVAL_SECONDS=20 MATCH_MANUAL_INTERVAL_SECONDS=10
