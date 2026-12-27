@@ -40,6 +40,10 @@ HELLO = ["hey! your chai answer made me smile", "what are you doing this weekend
          "i have a trek planned on sunday, do you like treks?", "that is so true, same here"]
 
 
+def plain(name):
+    return re.compile(rf"^\W*{re.escape(name)}\W*$")
+
+
 class Skip(Exception):
     pass
 
@@ -87,6 +91,8 @@ class Person:
         return await self.page.evaluate("document.body.innerText")
 
     def el(self, role, name, exact=True):
+        if exact and isinstance(name, str):   # an icon beside the word is part of its name in a browser
+            name = plain(name)
         return self.page.get_by_role(role, name=name, exact=exact).locator("visible=true").last
 
     def words(self, t, exact=True):
@@ -165,7 +171,7 @@ class Person:
             await invite.fill(f"CROWD{self.i:03d}")
         for k in range(2):
             box = self.page.get_by_role("checkbox").nth(k)
-            if await box.get_attribute("aria-checked") != "true":
+            if (await box.inner_text()).strip()[:1] == "I":   # no tick drawn in front of the words yet
                 await box.click(position={"x": 10, "y": 10})
         await self.tap("Next")
         if bad_invite:
@@ -173,6 +179,7 @@ class Person:
             self.note("a made-up invite code is refused", "ok")
             await invite.fill(f"CROWD{self.i:03d}")
             await self.tap("Next")
+        await self.page.wait_for_url("**/basics")
 
     async def basics(self, reload_at=None, too_young=False):
         """Answers whatever question is showing, by its title, until the account is made."""
@@ -197,7 +204,7 @@ class Person:
                 await self.details()
                 reload_at = None
                 continue
-            radio = lambda name, nth=0: p.get_by_role("radio", name=name, exact=True).locator("visible=true").nth(nth)  # noqa: E731
+            radio = lambda name, nth=0: p.get_by_role("radio", name=plain(name)).locator("visible=true").nth(nth)  # noqa: E731
             if title == "I'm a":
                 await radio(me).click()
             elif title == "Show me":
@@ -342,7 +349,7 @@ class Person:
                 if not await self.there(b, 2500):
                     break
                 no = self.i % 15 == 12 and not said       # one of them passes on the first person
-                await (self.page.get_by_role("button", name="Pass" if no else "Connect", exact=True).locator("visible=true").first).click()
+                await (self.page.get_by_role("button", name=plain("Pass" if no else "Connect")).locator("visible=true").first).click()
                 said, yes = said + 1, yes + (not no)
                 await self.page.wait_for_timeout(1500)
                 hi = self.el("button", "Say hi")
@@ -375,7 +382,7 @@ class Person:
             await expect(self.words(re.compile("^Waiting for |^You: "))).to_be_visible(timeout=15000)
         box = self.composer()
         while time.time() < until:
-            if await box.count() and await box.is_enabled():
+            if await box.count() and await box.is_editable():
                 return
             await asyncio.sleep(3)
         raise Skip("the other person has not answered yet")
@@ -425,7 +432,7 @@ class Person:
         for label, sign in (("Notifications", "Quiet hours"), ("Safety", "Blocked people"), ("Blocked people", None), ("How Xupid works", None), ("Verification", "Take selfie"), ("Phone access", None)):
             async with self.step(f"Account: {label}"):
                 await self.tab("Account")
-                row = p.get_by_role("button", name=re.compile(rf"^{label}(,|$)")).locator("visible=true").last
+                row = p.get_by_role("button", name=re.compile(rf"^\W*{label}(,|$)")).locator("visible=true").last
                 if not await row.count():
                     raise Skip("not in the browser version")
                 await row.click()
@@ -453,7 +460,7 @@ class Person:
         if self.i % 3 == 0:
             async with self.step("switch to dark"):
                 await self.tab("Account")
-                await p.get_by_role("radio", name="Dark").last.click()
+                await p.get_by_role("radio", name=plain("Dark")).last.click()
                 await p.wait_for_timeout(1200)
                 if self.i == 0:
                     await self.shot("dark account")
