@@ -77,20 +77,28 @@ def parse(text, names):
     return a if a["first"] else None
 
 
-def blind(p):
-    order = random.Random(p["name"]).sample(list(APPS), len(APPS))
-    names = dict(zip("ABCDE", order))
-    # Names are taken out, so nobody picks by brand.
-    listed = "\n\n".join(f"App {c}: {APPS[a].replace(a, 'This app')}" for c, a in names.items())
-    x = next(c for c, a in names.items() if a == "Xupid")
-    ask = ASK.replace("xupid_try", "try").replace("xupid_worry", "worry") + f' "try" and "worry" are about app {x}.'
+def choices(p, named, salt=""):
+    """The five apps in this person's own order: (label -> app, question)."""
+    order = random.Random(p["name"] + salt).sample(list(APPS), len(APPS))
+    if named:
+        names, listed = {a: a for a in order}, "\n\n".join(APPS[a] for a in order)
+        ask = ASK
+    else:       # names are taken out, so nobody picks by brand
+        names = dict(zip("ABCDE", order))
+        listed = "\n\n".join(f"App {c}: {APPS[a].replace(a, 'This app')}" for c, a in names.items())
+        x = next(c for c, a in names.items() if a == "Xupid")
+        ask = ASK.replace("xupid_try", "try").replace("xupid_worry", "worry") + f' "try" and "worry" are about app {x}.'
+    return names, f"Five dating apps:\n\n{listed}\n\nWhich would you use first? Options: {', '.join(names)} or none. {ask}"
+
+
+def choose(p, named):
+    names, question = choices(p, named)
     r = http("https://openrouter.ai/api/v1/chat/completions",
              {"model": os.environ["WONDERWALL_MODEL_NAME"], "max_tokens": 500, "reasoning": {"enabled": False},
-              "messages": [{"role": "system", "content": f"You are this person: {p['text']}"},
-                           {"role": "user", "content": f"Five dating apps:\n\n{listed}\n\nWhich would you use first? Options: A, B, C, D, E or none. {ask}"}]},
+              "messages": [{"role": "system", "content": f"You are this person: {p['text']}"}, {"role": "user", "content": question}]},
              {"Authorization": f"Bearer {KEY}"})
     a = parse(r["choices"][0]["message"]["content"], names)
-    if a:
+    if a and not named:
         a["xupid_try"], a["xupid_worry"] = a.pop("try", ""), a.pop("worry", "")
     return a
 
@@ -128,22 +136,25 @@ def main():
     doc = seed_doc(crowd)
     save("people.json", crowd), save("seed.md", doc)
 
-    def safe(p):
-        for _ in range(2):
-            try:
-                a = blind(p)
-            except Exception:   # noqa: BLE001 - one missing answer is counted, not fatal
-                a = None
-            if a:
-                return {"name": p["name"], **a}
-        return None
-    with concurrent.futures.ThreadPoolExecutor(12) as pool:
-        before = [a for a in pool.map(safe, crowd) if a]
-    save("before.json", before)
-    summary = f"# {N} made-up people, up to {ROUNDS} rounds of talk\n" + table("Blind, before talking", before)
+    def ask_all(named):
+        def safe(p):
+            for _ in range(2):
+                try:
+                    a = choose(p, named)
+                except Exception:   # noqa: BLE001 - one missing answer is counted, not fatal
+                    a = None
+                if a:
+                    return {"name": p["name"], **a}
+            return None
+        with concurrent.futures.ThreadPoolExecutor(24) as pool:
+            return [a for a in pool.map(safe, crowd) if a]
+    blind, before = ask_all(False), ask_all(True)
+    save("blind.json", blind), save("before.json", before)
+    summary = (f"# {N} made-up people, up to {ROUNDS} rounds of talk\n" + table("Names hidden, before talking", blind)
+               + "\n" + table("Names shown, before talking", before))
     save("summary.md", summary)
-    spent(f"blind choice, {len(before)} answers")
-    if len(before) < N * .7:
+    spent(f"first choices, {len(blind)} and {len(before)} answers")
+    if min(len(blind), len(before)) < N * .7:
         raise RuntimeError("too few usable answers, so the talk was not started")
 
     want = ("Simulate how single young people in Pune discuss which dating app to use: Tinder, Bumble, Hinge, Aisle or Xupid. Every named single person in the "
@@ -164,7 +175,7 @@ def main():
     if sum(types.values()) < N * .6:
         raise RuntimeError("too few of the people were recognised")
     sim = api("/api/simulation/create", {"project_id": pid, "graph_id": graph, "enable_twitter": False, "enable_reddit": True, "enable_polymarket": False})["simulation_id"]
-    prep = api("/api/simulation/prepare", {"simulation_id": sim, "entity_types": [t for t in types if t], "use_llm_for_profiles": True, "parallel_profile_count": 10})
+    prep = api("/api/simulation/prepare", {"simulation_id": sim, "entity_types": [t for t in types if t], "use_llm_for_profiles": False, "parallel_profile_count": 10})
     if prep.get("task_id"):
         poll("/api/simulation/prepare/status", {"task_id": prep["task_id"], "simulation_id": sim})
     spent("personalities")
@@ -172,16 +183,28 @@ def main():
     profiles = profiles.get("profiles", profiles) if isinstance(profiles, dict) else profiles
     save("profiles.json", profiles)
 
-    # Same chance to speak for everyone, and one neutral opening post instead of ones the AI invents.
+    # Same chance to speak for everyone, and neutral opening posts instead of ones the AI invents.
     folder = SIMS / sim
+    # The tool rewrites people (other cities, jobs and moods): put ours back, word for word.
+    ours = {p["name"].lower(): p for p in crowd}
+    for f in profiles:
+        p = ours.get(f["name"].lower())
+        if p:
+            f.update(persona=p["text"], bio=p["text"], age=p["age"], gender={"woman": "female", "man": "male"}[p["gender"]],
+                     country="India", profession=p["job"], interested_topics=["dating", "relationships"])
+    (folder / "reddit_profiles.json").write_text(json.dumps(profiles, ensure_ascii=False), encoding="utf-8")
+    save("profiles.json", profiles)
     config = json.loads((folder / "simulation_config.json").read_text(encoding="utf-8"))
     each = max(3, len(profiles) // 4)
     config["time_config"].update(total_simulation_hours=72, minutes_per_round=60, agents_per_hour_min=each, agents_per_hour_max=each,
                                  peak_activity_multiplier=1, off_peak_activity_multiplier=1)
     for c in config["agent_configs"]:
-        c.update(active_hours=list(range(24)), activity_level=.8)
-    config["event_config"]["initial_posts"] = [{"poster_agent_id": config["agent_configs"][0]["agent_id"],
-        "content": "Which dating app would you use in Pune right now, and why: " + ", ".join(random.Random(5).sample(list(APPS), len(APPS))) + "? Or none? Good and bad experiences welcome."}]
+        c.update(active_hours=list(range(24)), activity_level=.8, stance="neutral", sentiment_bias=0)
+    intro = "\n\n".join(random.Random(5).sample(list(APPS.values()), len(APPS)))
+    posts = [f"Five dating apps you can use in Pune:\n\n{intro}\n\nWhich would you use, and why? Or none?",
+             "What matters most to you when you choose a dating app, and which one gives you that?",
+             "Has anyone in Pune changed dating apps, or would you? What would make you try a different one, or stay?"]
+    config["event_config"]["initial_posts"] = [{"poster_agent_id": c["agent_id"], "content": t} for c, t in zip(config["agent_configs"], posts)]
     (folder / "simulation_config.json").write_text(json.dumps(config, ensure_ascii=False), encoding="utf-8")
 
     keep = SPARE + FINAL_EACH * len(profiles)
@@ -200,6 +223,7 @@ def main():
             (folder / "finish_talk").touch()    # the loop reads this between rounds
             ended = True
             print("the talk's share is used: finishing this round, then the final answers", flush=True)
+    rounds = int(rounds) + (not ended)
     summary = summary.replace(f"up to {ROUNDS} rounds", f"{rounds} rounds")
     time.sleep(45)      # the key's spending figure lags a little
     spent(f"the talk, {rounds} rounds")
@@ -207,11 +231,11 @@ def main():
     agents = list({p["name"].lower(): (i, p) for i, p in enumerate(profiles) if p.get("name", "").lower() in known}.values())
     after = []
     for i in range(0, len(agents), 20):
-        part = {str(p.get("user_id", n)): p["name"] for n, p in agents[i:i + 20]}
+        part = {str(n): p["name"] for n, p in agents[i:i + 20]}
         asks = []
         for aid, name in part.items():
-            order = random.Random(name + "2").sample(list(APPS), len(APPS))
-            asks.append({"agent_id": int(aid), "platform": "reddit", "prompt": f"After everything you read and discussed: which dating app would you use first? Options: {', '.join(order)} or none. {ASK}"})
+            asks.append({"agent_id": int(aid), "platform": "reddit",
+                         "prompt": "You have now read and talked about this with others. " + choices(ours[name.lower()], True, "2")[1]})
         r = api("/api/simulation/interview/batch", {"simulation_id": sim, "interviews": asks, "platform": "reddit", "timeout": 400}, timeout=450)
         for v in ((r.get("result") or {}).get("results") or {}).values():
             text = v.get("response")
@@ -219,7 +243,7 @@ def main():
             if a:
                 after.append({"name": part.get(str(v["agent_id"])), **a})
         save("after.json", after)
-    save("summary.md", summary + "\n" + table("With names, after talking", after))
+    save("summary.md", summary + "\n" + table("Names shown, after talking", after))
     spent(f"final choice, {len(after)} answers")
 
 
