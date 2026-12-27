@@ -53,6 +53,7 @@ class Person:
         self.i, self.who, self.steps, self.problems, self.shots = i, who, [], [], 0
         self.phone = f"98{SHARD:02d}{i:02d}4321"
         self.first = who["name"].split()[0]
+        self.asked, self.wrote, self.got = set(), set(), set()
         self.partner, self.deleted, self.t0 = None, False, time.time()
 
     # ---- keeping notes
@@ -391,20 +392,39 @@ class Person:
         await self.page.get_by_label(re.compile("^Unmatch, block or report")).last.wait_for()
         self.chat_url = self.page.url
 
-    async def question(self, until):
-        """Their shared question first: it opens the chat once both have answered."""
-        p = self.page
-        ans = p.get_by_label("Your answer").locator("visible=true")
-        if await self.there(ans, 8000):
-            await ans.fill("filter coffee, because my nani made it with so much love every rainy evening")
-            await self.words("Share").click()
-            await expect(self.words(re.compile("^Waiting for |^You: "))).to_be_visible(timeout=15000)
-        box = self.composer()
+    async def chats(self, until):
+        """Goes round every chat: answers the shared question, writes once it is open, reads what came."""
+        p, self.asked, self.wrote, self.got = self.page, set(), set(), set()
         while time.time() < until:
-            if await box.count() and await box.is_editable():
+            await self.reopen("/chats")
+            rows = p.get_by_role("button", name=re.compile("^Open your chat with ")).locator("visible=true")
+            await rows.first.wait_for()
+            many = min(await rows.count(), 5)
+            for k in range(many):
+                await rows.nth(k).wait_for()
+                await rows.nth(k).click()
+                await p.get_by_label(re.compile("^Unmatch, block or report")).last.wait_for()
+                await p.wait_for_timeout(1200)
+                chat = p.url
+                ans = p.get_by_label("Your answer").locator("visible=true")
+                if await ans.count():
+                    await ans.fill("filter coffee, because my nani made it with so much love every rainy evening")
+                    await self.words("Share").click()
+                    await expect(ans).to_have_count(0, timeout=15000)
+                    self.asked.add(chat)
+                    await p.wait_for_timeout(800)
+                box = self.composer()
+                if chat not in self.wrote and await box.count() and await box.is_editable():
+                    for h in range(2):
+                        await self.write(f"{HELLO[(self.i + h) % 5]} ({self.first} {self.i})")
+                    self.wrote.add(chat)
+                if any(int(n) != self.i for n in re.findall(r"\(\w+ (\d+)\)", await self.text())):
+                    self.got.add(chat)
+                await p.go_back()
+                await p.wait_for_timeout(700)
+            if self.got and len(self.wrote) >= many:
                 return
-            await asyncio.sleep(3)
-        raise Skip("the other person has not answered yet")
+            await asyncio.sleep(4)
 
     def composer(self):
         return self.page.get_by_label(re.compile("^Message .*…$")).locator("visible=true").last
@@ -417,28 +437,18 @@ class Person:
         assert r.status == 200, f"sending gave {r.status}"
         body = await r.json()
         await self.page.wait_for_timeout(900)
-        if self.i % 15 == 9 and "ugly" in text:
-            assert body.get("needs_confirm") or await self.words("Are you sure?").count(), "a cruel message went out with no warning"
-            await self.tap("Edit message")
-            await self.composer().fill("")
-            return
+        assert body.get("ok"), f"a friendly message was held back: {str(body)[:200]}"
         n = await self.page.get_by_text(text, exact=True).locator("visible=true").count()
         assert n == 1, f"my message shows {n} times"
 
-    async def chat(self, crowd, until):
-        tag = f"({self.first} {self.i})"
-        await self.write(HELLO[self.i % 5] + " " + tag)
-        await self.write(HELLO[(self.i + 1) % 5] + " " + tag)
-        self.wrote = [HELLO[self.i % 5] + " " + tag, HELLO[(self.i + 1) % 5] + " " + tag]
-
-    async def heard(self, until):
-        while time.time() < until:
-            t = await self.text()
-            got = [m for m in re.findall(r"\((\w+) (\d+)\)", t) if int(m[1]) != self.i]
-            if got:
-                return
-            await asyncio.sleep(3)
-        raise Skip("the other person wrote nothing while waiting")
+    async def cruel(self):
+        """A nasty message has to be stopped with a word of warning before it goes."""
+        p = self.page
+        await self.open_chat()
+        await self.composer().fill("you are so ugly and stupid")
+        await self.tap("Send")
+        warned = p.get_by_text(re.compile("^(Are you sure\\?|Quick thought before you send)$")).locator("visible=true")
+        await expect(warned.last).to_be_visible(timeout=8000)
 
     async def look_around(self):
         p = self.page
@@ -567,21 +577,24 @@ async def visit(me, browser, gate, ends):
             await me.words(last).wait_for()
         met = False
         async with me.step("meet someone"):
+            if k in (5, 6):      # they never finished the photos: nobody is introduced yet, and the app says why
+                await me.tab("Matches")
+                await expect(me.words("Swipe")).to_be_visible()
+                raise Skip("swiping not finished, and Matches says so")
             await me.meet(ends - 330)
             met = True
         if met:
-            async with me.step("open the chat"):
-                await me.open_chat()
-            async with me.step("the shared question"):
-                await me.question(ends - 270)
-            if me.steps[-1]["status"] == "ok":
-                async with me.step("chat with the match"):
-                    await me.chat(None, ends)
-                async with me.step("the match's messages arrive"):
-                    await me.heard(ends - 220)
-                if k == 9:
-                    async with me.step("a cruel message gets a warning"):
-                        await me.write("you are so ugly and stupid")
+            async with me.step("go through the chats"):
+                await me.chats(ends - 220)
+            for name, seen in (("answer the shared question", me.asked), ("write to a match", me.wrote), ("a match's message arrives", me.got)):
+                me.note(name, "ok" if seen else "skipped", f"{len(seen)} chats")
+            if k == 9:
+                async with me.step("a cruel message gets a warning"):
+                    if not me.wrote:
+                        raise Skip("no open chat")
+                    await me.cruel()
+        async with me.step("back to the main screen", must=True):
+            await me.reopen()
         await me.look_around()
         gate["in"] += 1
         while gate["in"] < gate["of"] and time.time() < ends - 90:   # nobody leaves mid-chat
