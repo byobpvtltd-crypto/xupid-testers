@@ -16,9 +16,9 @@ from run import KEY, N, OUT, http, key, save  # noqa: E402
 STEPS = json.loads(Path("screens/steps.json").read_text(encoding="utf-8"))
 TASK = """You will be one ordinary person trying the dating app Xupid on your phone for the first time. A friend sent you an invite code. The pictures are the app's real screens in the order you meet them, in six steps.
 
-Things to know: it is a test phone, so sample members show a letter where their photo would be, and "Test: not sent" or the grey tip box above the typing bar in a chat is not part of the app. Some screens are in the dark look, some in the light look; people choose. "Bestie" is an AI you text with; it looks for people for you.
+Things to know: it is a test phone with sample members. In the real app every member's own photo fills the space where you see a coloured letter, so do not comment on the letters or on missing photos of members. Some screens are in the dark look, some in the light look; people choose. "Bestie" is an AI you text with; it looks for people for you.
 
-Stay inside your person: their goal, habits, patience and worries. Real people are often lukewarm, skip things, and quit. Talk only about what you can see, name the screen or words you mean, and do not invent features or bugs. If something is good, say so; if nothing bothers you in a step, say that.
+Stay inside your person: their goal, habits, patience and worries. Two people like you can disagree completely. Use the whole 1 to 5 scale: 1 is delete it now, 3 is no strong feeling, 5 is tell friends about it. Talk only about what you can see, name the screen or words you mean, and do not invent features or bugs. If something is good, say so; if nothing bothers you in a step, say that.
 
 Reply with JSON only:
 {"steps": [six of {"step": 1-6, "do": "continue|hesitate|quit", "thought": "<max 14 words>"}],
