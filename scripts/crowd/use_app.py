@@ -580,7 +580,7 @@ async def main():
     minutes = float(os.environ.get("MINUTES", "22"))
     ends, gate = time.time() + minutes * 60, {"in": 0, "of": N}
     async with async_playwright() as pw:
-        b = await pw.chromium.launch()
+        b = await pw.chromium.launch(channel="chrome")
         done, late = await asyncio.wait([asyncio.create_task(visit(m, b, gate, ends)) for m in mine], timeout=minutes * 60 + 120)
         for t in late:
             t.cancel()

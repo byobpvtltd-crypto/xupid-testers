@@ -55,7 +55,7 @@ jobs:
         env: { PASS: "${{ secrets.ARTIFACT_PASSPHRASE }}" }
         run: openssl enc -d -aes-256-cbc -pbkdf2 -in bundle.enc -pass env:PASS | tar xz && mkdir backend && tar xf backend.tar -C backend
       - uses: astral-sh/setup-uv@v6
-      - run: pip install -q playwright==1.56.0 && playwright install --with-deps --only-shell chromium > /dev/null 2>&1
+      - run: pip install -q playwright==1.56.0 && google-chrome --version
       - name: Use the app
         env: { SHARD: "${{ matrix.group }}", PEOPLE: "${{ inputs.people }}", MINUTES: "${{ inputs.minutes }}" }
         run: bash scripts/crowd/use_app.sh
