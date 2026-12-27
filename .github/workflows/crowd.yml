@@ -35,7 +35,8 @@ jobs:
       - name: Settings and database
         run: |
           PW=$(openssl rand -hex 16); echo "::add-mask::$PW"
-          { echo "NEO4J_PASSWORD=$PW"
+          IK=$(openssl rand -hex 16); echo "::add-mask::$IK"
+          { echo "NEO4J_PASSWORD=$PW"; echo "MIROSHARK_INTERNAL_KEY=$IK"
             echo "LLM_BASE_URL=$BASE"; echo "LLM_MODEL_NAME=$SMALL"
             echo "SMART_PROVIDER=openai"; echo "SMART_BASE_URL=$BASE"; echo "SMART_MODEL_NAME=google/gemini-3-flash-preview"
             echo "NER_BASE_URL=$BASE"; echo "NER_MODEL_NAME=$SMALL"; echo "WONDERWALL_MODEL_NAME=$SMALL"

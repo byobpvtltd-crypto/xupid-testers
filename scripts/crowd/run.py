@@ -40,6 +40,7 @@ def http(url, body=None, headers=None, timeout=120):
 
 
 def api(path, body=None, **kw):
+    kw["headers"] = {**kw.get("headers", {}), "x-miroshark-internal-key": os.environ.get("MIROSHARK_INTERNAL_KEY", "")}
     r = http(BASE + path, body, **kw)
     if not r.get("success"):
         raise RuntimeError(f"{path}: {str(r)[:300]}")
@@ -226,7 +227,7 @@ def check():
     """Starts everything but spends nothing: the talk needs a real key, the parts around it do not."""
     crowd = people(N)
     assert len(seed_doc(crowd)) > 1000 and len(APPS) == 5
-    print("database and API:", http(BASE + "/api/simulation/list").get("success"))
+    print("database and API:", "ok" if api("/api/simulation/list") is not None else "no answer")
 
 
 if __name__ == "__main__":
