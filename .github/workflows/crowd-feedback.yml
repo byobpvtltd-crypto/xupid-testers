@@ -1,0 +1,30 @@
+name: crowd-feedback
+# Made-up people go through the app's real screens and say what they think. Results are encrypted.
+on:
+  workflow_dispatch:
+    inputs:
+      people: { default: "8", description: "how many people" }
+permissions: { contents: read }
+concurrency: crowd
+jobs:
+  feedback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      PEOPLE: ${{ inputs.people }}
+      CROWD_APPS: ${{ secrets.CROWD_APPS }}
+      LLM_API_KEY: ${{ secrets.CROWD_KEY }}
+      FEEDBACK_MODEL: anthropic/claude-haiku-5.5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unlock the screens
+        env: { PASS: "${{ secrets.CROWD_PASS }}" }
+        run: openssl enc -d -aes-256-cbc -pbkdf2 -in scripts/crowd/screens.enc -pass env:PASS | tar xz
+      - name: Ask
+        run: python3 scripts/crowd/feedback.py
+      - name: Encrypt and keep
+        if: always()
+        run: mkdir -p results && bash scripts/encrypt_results.sh crowd
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: results-crowd, path: results.enc, retention-days: 30 }

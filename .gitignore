@@ -15,3 +15,4 @@ bitrise_build.txt
 
 # the crowd test's app descriptions (CROWD_APPS secret)
 crowd_apps.json
+/screens/
