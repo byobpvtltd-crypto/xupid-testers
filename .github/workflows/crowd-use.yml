@@ -1,0 +1,66 @@
+name: crowd-use
+# Made-up people really use the app's browser build, each group on its own private server.
+# Stand-in replies: no AI key. App, server and results only leave a job encrypted.
+on:
+  workflow_dispatch:
+    inputs:
+      ref: { default: main, description: "Commit or branch of the app" }
+      groups: { default: "[0]", description: "which groups, as a list" }
+      people: { default: "15", description: "people in a group" }
+      minutes: { default: "22", description: "how long a group has" }
+      app_run: { default: "", description: "run whose build to reuse, at most a day old" }
+permissions: { contents: read, actions: read }
+jobs:
+  build:
+    if: inputs.app_run == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { repository: byobpvtltd-crypto/xupid, ref: "${{ inputs.ref }}", ssh-key: "${{ secrets.SOURCE_REPO_SSH_KEY }}", path: src, persist-credentials: false }
+      - run: mkdir bundle && tar cf bundle/backend.tar -C src server client/public
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Build the browser version
+        env: { EXPO_PUBLIC_API_URL: "http://localhost:8000", EXPO_PUBLIC_WEB_URL: "http://localhost:8000", EXPO_NO_TELEMETRY: "1", CI: "1" }
+        run: |
+          mkdir -p results
+          cd src/mobile && (npm ci --no-audit --no-fund && npx expo export -p web --output-dir "$GITHUB_WORKSPACE/bundle/web") > "$GITHUB_WORKSPACE/results/build.log" 2>&1
+      - name: Encrypt
+        env: { PASS: "${{ secrets.ARTIFACT_PASSPHRASE }}" }
+        run: mkdir out && tar cz -C bundle . | openssl enc -aes-256-cbc -pbkdf2 -salt -out out/bundle.enc -pass env:PASS
+      - uses: actions/upload-artifact@v4
+        with: { name: web-bundle, path: out/, retention-days: 1 }
+      - if: always()
+        run: git checkout -- scripts results_public.pem && bash scripts/encrypt_results.sh build
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: results-build, path: results.enc, retention-days: 7 }
+  use:
+    needs: build
+    if: ${{ !cancelled() && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: { group: "${{ fromJSON(inputs.groups) }}" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@v4
+        with: { name: web-bundle, run-id: "${{ inputs.app_run || github.run_id }}", github-token: "${{ github.token }}" }
+      - name: Unpack
+        env: { PASS: "${{ secrets.ARTIFACT_PASSPHRASE }}" }
+        run: openssl enc -d -aes-256-cbc -pbkdf2 -in bundle.enc -pass env:PASS | tar xz && mkdir backend && tar xf backend.tar -C backend
+      - uses: astral-sh/setup-uv@v6
+      - run: pip install -q playwright==1.56.0 && playwright install --with-deps --only-shell chromium > /dev/null 2>&1
+      - name: Use the app
+        env: { SHARD: "${{ matrix.group }}", PEOPLE: "${{ inputs.people }}", MINUTES: "${{ inputs.minutes }}" }
+        run: bash scripts/crowd/use_app.sh
+      - if: always()
+        run: git checkout -- scripts results_public.pem && bash scripts/encrypt_results.sh "group${{ matrix.group }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "results-group${{ matrix.group }}", path: results.enc, retention-days: 14 }
