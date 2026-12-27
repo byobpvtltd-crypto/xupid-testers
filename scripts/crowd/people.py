@@ -36,11 +36,12 @@ def people(n, seed=27):
         age = rng.randint(18, 29)
         wants = rng.choices([{"woman": "men", "man": "women"}[g], {"woman": "women", "man": "men"}[g], "men and women"], [88, 6, 6])[0]
         job = rng.choice(STUDY if age < 22 else WORK)
+        an = "an" if job[0] in "aeiou" else "a"
         now = pick(rng, NOW)
         mood = f" and {pick(rng, MOOD)}" if now.startswith("uses ") and "no dating" not in now else ""
         cares = rng.sample(CARE, 2)
         out.append({"name": name, "age": age, "gender": g, "job": job, "now": now, "ai": pick(rng, AI), "goal": pick(rng, GOALS),
-                    "text": (f"{name} is a single {age}-year-old {g} in {rng.choice(AREAS)}, Pune, {"an" if job[0] in "aeiou" else "a"} {job} interested in {wants}. "
+                    "text": (f"{name} is a single {age}-year-old {g} in {rng.choice(AREAS)}, Pune, {an} {job} interested in {wants}. "
                              f"{name} wants {{goal}}, {now}{mood}, {{ai}}, and cares most about {cares[0]} and {cares[1]}.")})
         p = out[-1]
         p["text"] = p["text"].format(goal=p["goal"], ai=p["ai"])
