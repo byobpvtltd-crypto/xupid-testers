@@ -20,6 +20,10 @@ class Relay(BaseHTTPRequestHandler):
         if os.environ.get("RELAY_MATCH") and '"verdict"' in str(body["messages"][0].get("content")):   # the matchmaker says yes
             text = json.dumps({"verdict": "match", "score": 0.84, "confidence": 0.8, "reasoning": "You both love slow Sundays and good food.",
                                "shared_ground": ["Sunday food walks"], "friction": [], "opener": ""})
+        elif os.environ.get("RELAY_MATCH") and '"observations"' in str(body["messages"][0].get("content")):   # every message says a lot
+            text = json.dumps({"kind": "sincere", "safety": [], "observations": [
+                {"dimension": d, "value": 0.85, "strength": 0.9, "feature": "habit", "basis": "episode", "rationale": "what they did"}
+                for d in ("decision_making", "lifestyle", "relationships")]})
         out = json.dumps({"id": "x", "object": "chat.completion", "created": int(time.time()), "model": body.get("model"),
                           "choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": text}}],
                           "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}}).encode()
