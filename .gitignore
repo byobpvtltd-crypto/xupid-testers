@@ -12,3 +12,6 @@ __pycache__/
 # the TEST_ACCOUNT secret, written for the agent during a run
 test_account.md
 bitrise_build.txt
+
+# the crowd test's app descriptions (CROWD_APPS secret)
+crowd_apps.json

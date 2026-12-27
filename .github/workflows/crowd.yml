@@ -1,0 +1,71 @@
+name: crowd
+# Made-up people compare dating apps (MiroShark, a MiroFish version). Results are encrypted.
+on:
+  workflow_dispatch:
+    inputs:
+      mode: { type: choice, options: [check, trial, full], default: check, description: "check spends nothing" }
+      people: { default: "", description: "how many people" }
+      rounds: { default: "", description: "most rounds of talk" }
+      final_each: { default: "", description: "dollars set aside per person for the last question" }
+permissions: { contents: read }
+concurrency: crowd
+jobs:
+  crowd:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env:
+      MODE: ${{ inputs.mode }}
+      PEOPLE: ${{ inputs.people || (inputs.mode == 'full' && '100' || '12') }}
+      ROUNDS: ${{ inputs.rounds || (inputs.mode == 'full' && '72' || '3') }}
+      FINAL_EACH: ${{ inputs.final_each }}
+      CROWD_APPS: ${{ secrets.CROWD_APPS }}
+      LLM_API_KEY: ${{ inputs.mode == 'check' && 'none' || secrets.CROWD_KEY }}
+      BASE: https://openrouter.ai/api/v1
+      SMALL: deepseek/deepseek-v4-flash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Key present
+        if: inputs.mode != 'check'
+        run: test -n "$LLM_API_KEY" || { echo "CROWD_KEY is not set"; exit 1; }
+      - name: Get MiroShark, pinned
+        run: |
+          git init -q miroshark && cd miroshark
+          git fetch -q --depth 1 https://github.com/aeonfun/MiroShark 2749d2a6dcfdea720a88ab27dba7b8e6c5be1c56
+          git checkout -q FETCH_HEAD && python3 ../scripts/crowd/patch.py .
+      - name: Settings and database
+        run: |
+          PW=$(openssl rand -hex 16); echo "::add-mask::$PW"
+          { echo "NEO4J_PASSWORD=$PW"
+            echo "LLM_BASE_URL=$BASE"; echo "LLM_MODEL_NAME=$SMALL"
+            echo "SMART_PROVIDER=openai"; echo "SMART_BASE_URL=$BASE"; echo "SMART_MODEL_NAME=google/gemini-3-flash-preview"
+            echo "NER_BASE_URL=$BASE"; echo "NER_MODEL_NAME=$SMALL"; echo "WONDERWALL_MODEL_NAME=$SMALL"
+            echo "OPENAI_API_BASE_URL=$BASE"; echo "EMBEDDING_PROVIDER=openai"; echo "EMBEDDING_BASE_URL=https://openrouter.ai/api"
+            echo "EMBEDDING_MODEL=openai/text-embedding-3-large"
+            # no web look-ups, no name merging, nothing published
+            for off in WEB_ENRICHMENT_ENABLED RERANKER_ENABLED ENTITY_RESOLUTION_ENABLED CONTRADICTION_DETECTION_ENABLED FLASK_DEBUG ENABLE_SITEMAP; do echo "$off=false"; done
+          } >> "$GITHUB_ENV"
+          docker run -d --name neo4j -p 127.0.0.1:7687:7687 -p 127.0.0.1:7474:7474 -e NEO4J_AUTH=neo4j/$PW \
+            -e NEO4J_server_jvm_additional="--add-modules jdk.incubator.vector" neo4j:5.26-community >/dev/null
+      - name: Install
+        run: |
+          pip install -q uv
+          cd miroshark/backend && uv sync --frozen -q
+      - name: Run
+        run: |
+          mkdir -p results
+          export SMART_API_KEY=$LLM_API_KEY NER_API_KEY=$LLM_API_KEY OPENAI_API_KEY=$LLM_API_KEY EMBEDDING_API_KEY=$LLM_API_KEY
+          timeout 180 bash -c 'until curl -sf http://localhost:7474 >/dev/null; do sleep 3; done'
+          (cd miroshark/backend && exec uv run --frozen python run.py) > results/backend.log 2>&1 &
+          timeout 180 bash -c 'until curl -sf http://localhost:5001/health >/dev/null; do sleep 3; done' || { echo "the backend did not start"; exit 1; }
+          echo "backend up"
+          [ "$MODE" = check ] && exec python3 scripts/crowd/run.py check
+          python3 scripts/crowd/run.py
+      - name: Encrypt and keep
+        if: always()
+        run: |
+          mkdir -p results
+          cp -r miroshark/backend/uploads/simulations results/simulations 2>/dev/null || true
+          bash scripts/encrypt_results.sh crowd
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: crowd, path: results.enc, retention-days: 30 }
