@@ -161,7 +161,7 @@ class Person:
         p.on("dialog", dialog)
 
     async def sign_in(self, wrong_code=False):
-        await self.page.get_by_label("Mobile number, +91").fill(self.phone)
+        await self.page.get_by_role("textbox", name="Mobile number, +91").fill(self.phone)
         await self.tap("Next")
         code = self.page.get_by_label("6-digit code")
         await code.wait_for()
@@ -284,14 +284,20 @@ class Person:
                     if turn > 12:
                         raise AssertionError("the swipe lesson does not move on")
             elif await card.count():
-                was = await self.words(re.compile(r"^\d+ of \d+$")).inner_text()
+                try:
+                    was = await self.words(re.compile(r"^\d+ of \d+$")).inner_text(timeout=1500)
+                except Exception:  # noqa: BLE001 -- the last photo just went
+                    continue
                 box = await card.first.bounding_box()
                 if box:
                     await self.swipe(box, rng.random() < .5)
                     count += 1
                 await p.wait_for_timeout(330)
                 now = self.words(re.compile(r"^\d+ of \d+$"))
-                moved += 1 if not await now.count() or await now.inner_text() != was else 0
+                try:
+                    moved += await now.inner_text(timeout=800) != was
+                except Exception:  # noqa: BLE001 -- it closed: that was the last one
+                    moved += 1
                 if count == 12 and moved < 4:
                     raise AssertionError(f"only {moved} of 12 swipes moved to the next photo")
                 continue
@@ -336,7 +342,7 @@ class Person:
         else:
             opts = self.page.get_by_role("button").locator("visible=true")
             names = [await opts.nth(k).inner_text() for k in range(await opts.count())]
-            pick = next(n for n in names if n.strip() and n.strip() not in ("I went out tonight", "Close", "Back"))
+            pick = next(n for n in names if re.search(r"[A-Za-z]{2}", n) and n.strip() not in ("I went out tonight", "Close", "Back"))
             await self.words(pick.strip()).click()
             await self.words(re.compile("^(Knew it.|You surprised me.)$")).wait_for()
             await self.words(re.compile("(in a row|I have something for you)$")).click()
@@ -503,7 +509,7 @@ class Person:
             async with self.step("delete the account"):
                 await self.tab("Account")
                 await self.words("Delete account").click()
-                await p.get_by_label("Mobile number, +91").wait_for(timeout=30000)
+                await p.get_by_role("textbox", name="Mobile number, +91").wait_for(timeout=30000)
                 self.deleted = True
             async with self.step("the deleted number starts fresh"):
                 await self.sign_in()
@@ -528,7 +534,7 @@ async def visit(me, browser, gate, ends):
             await me.start(browser)
             p = me.page
             await p.goto(APP)
-            await p.get_by_label("Mobile number, +91").wait_for(timeout=45000)
+            await p.get_by_role("textbox", name="Mobile number, +91").wait_for(timeout=45000)
         async with me.step("sign in with a number", must=True):
             await me.sign_in(wrong_code=k == 1)
         async with me.step("name, invite code and the two ticks", must=True):
