@@ -587,11 +587,11 @@ async def visit(me, browser, gate, ends):
                 await me.tab("Matches")
                 await expect(me.words("Swipe")).to_be_visible()
                 raise Skip("swiping not finished, and Matches says so")
-            await me.meet(ends - 330)
+            await me.meet(ends - 530)
             met = True
         if met:
             async with me.step("go through the chats"):
-                await me.chats(ends - 220)
+                await me.chats(ends - 420)
             for name, seen in (("answer the shared question", me.asked), ("write to a match", me.wrote), ("a match's message arrives", me.got)):
                 me.note(name, "ok" if seen else "skipped", f"{len(seen)} chats")
             if k in (0, 9, 13):
@@ -603,9 +603,10 @@ async def visit(me, browser, gate, ends):
             await me.reopen()
         await me.look_around()
         gate["in"] += 1
-        while gate["in"] < gate["of"] and time.time() < ends - 90:   # nobody leaves mid-chat
+        while gate["in"] < gate["of"] and time.time() < ends - 380:   # nobody leaves mid-chat
             await asyncio.sleep(2)
-        await me.goodbye()
+        async with gate["door"]:          # one at a time, so nobody leaves the person who is leaving
+            await me.goodbye()
     except Exception as e:  # noqa: BLE001 -- a step they can't go on without
         me.note("could not go on", "FAIL", re.sub(r"\s+", " ", str(e)))
         gate["of"] -= 1
@@ -623,7 +624,7 @@ async def main():
     a = (SHARD * N) % 300
     mine = [Person(i, w) for i, w in enumerate((crowd + crowd)[a:a + N])]
     minutes = float(os.environ.get("MINUTES", "22"))
-    ends, gate = time.time() + minutes * 60, {"in": 0, "of": N}
+    ends, gate = time.time() + minutes * 60, {"in": 0, "of": N, "door": asyncio.Lock()}
     async with async_playwright() as pw:
         b = await pw.chromium.launch(channel="chrome")
         done, late = await asyncio.wait([asyncio.create_task(visit(m, b, gate, ends)) for m in mine], timeout=minutes * 60 + 120)
