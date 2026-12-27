@@ -125,13 +125,21 @@ class Person:
 
     async def swipe(self, box, right):
         x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
-        m = self.page.mouse
-        await m.move(x, y)
-        await m.down()
-        for k in range(1, 9):
-            await m.move(x + (1 if right else -1) * 21 * k, y + k, steps=1)
+        async def finger(kind, x=None, y=None):   # a real touch: a mouse would pick the picture up instead
+            await self.cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [] if x is None else [{"x": x, "y": y}]})
+        await finger("touchStart", x, y)
+        for k in range(1, 11):
+            await finger("touchMove", x + (1 if right else -1) * 17 * k, y + k / 2)
             await asyncio.sleep(.016)
-        await m.up()
+        await finger("touchEnd")
+
+    async def reopen(self, path=""):
+        """Closes and opens the app. Unfinished swiping is offered again each time."""
+        await self.page.goto(APP + path)
+        later = self.el("button", "Do it later")
+        if self.i % 15 in (5, 6) and await self.there(later, 5000):
+            await later.click()
+        await self.el("tab", "Account").wait_for(timeout=30000)
 
     # ---- the visit
     async def start(self, browser):
@@ -141,6 +149,7 @@ class Person:
                                              has_touch=True, locale="en-IN", timezone_id="Asia/Kolkata", **geo)
         self.page = p = await self.ctx.new_page()
         p.set_default_timeout(20000)
+        self.cdp = await self.ctx.new_cdp_session(p)
         p.on("pageerror", lambda e: self.problem("app error", e))
         p.on("console", lambda m: self.problem("console", m.text) if m.type == "error" and "Failed to load resource" not in m.text else None)
         p.on("response", lambda r: self.problem(f"answer {r.status}", f"{r.request.method} {re.sub(r'[?].*', '', r.url)}") if r.status >= 400 else None)
@@ -293,7 +302,11 @@ class Person:
         box = self.page.get_by_label("Message to your bestie")
         await box.fill(text)
         async with self.page.expect_response(lambda r: r.url.endswith("/chat") and r.request.method == "POST", timeout=45000) as got:
-            await self.tap("Send")
+            for _ in range(12):       # while the bestie types, Send does nothing
+                await self.tap("Send")
+                await self.page.wait_for_timeout(500)
+                if not await box.input_value():
+                    break
         r = await got.value
         assert r.status == 200, f"the bestie's answer came back as {r.status}"
         assert (await r.json()).get("reply") is not None, "no reply from the bestie"
@@ -455,8 +468,7 @@ class Person:
             await p.wait_for_timeout(1200)
             await p.reload()
             await expect(self.words("Friends")).to_be_visible(timeout=20000)
-            await p.goto(APP)
-            await self.el("tab", "Account").wait_for()
+            await self.reopen()
         if self.i % 3 == 0:
             async with self.step("switch to dark"):
                 await self.tab("Account")
@@ -483,7 +495,7 @@ class Person:
                     await self.words("Block").click()
                     await self.words("Yes, block them").click()
                 await self.words(re.compile("^(You unmatched|.* is blocked|.*[Rr]eport)")).wait_for()
-                await p.goto(APP + "/chats")
+                await self.reopen("/chats")
                 await p.wait_for_timeout(2500)
                 left = p.get_by_label(f"Open your chat with {who}").locator("visible=true")
                 self.note("chats left with that name", "ok", await left.count())
@@ -533,6 +545,8 @@ async def visit(me, browser, gate, ends):
         async with me.step("the bestie chat is open", must=True):
             if not await me.there(p.get_by_label("Message to your bestie").locator("visible=true"), 6000):
                 await p.goto(APP)
+                if await me.there(me.el("button", "Do it later"), 5000):
+                    await me.tap("Do it later")
             await p.get_by_label("Message to your bestie").locator("visible=true").wait_for()
             await me.tidy()
         async with me.step("text the bestie seven times"):
@@ -542,8 +556,7 @@ async def visit(me, browser, gate, ends):
         async with me.step("tonight's question"):
             await me.tonight()
         async with me.step("the chat is still there after reopening"):
-            await p.goto(APP)
-            await p.get_by_label("Message to your bestie").locator("visible=true").wait_for()
+            await me.reopen()
             last = random.Random(me.phone + "s").sample(SAYS, 7)[-1]
             await me.words(last).wait_for()
         met = False
