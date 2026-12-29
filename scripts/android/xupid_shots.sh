@@ -16,6 +16,8 @@ D="adb shell am broadcast -a com.android.systemui.demo -e command"
 $D enter >/dev/null; $D clock -e hhmm 0941 >/dev/null; $D notifications -e visible false >/dev/null
 $D battery -e level 100 -e plugged false >/dev/null; $D network -e wifi show -e level 4 -e fully true >/dev/null
 adb emu geo fix 73.8567 18.5204 >/dev/null
+# the emulator's own setup program can hang, and its pop-up then covers the app
+adb shell pm disable-user --user 0 com.google.android.googlesdksetup >/dev/null 2>&1; sleep 3
 adb install -g results/xupid-test.apk >/dev/null 2>&1 && adb shell pm reset-permissions >/dev/null 2>&1
-adb logcat -c
+adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null 2>&1; adb logcat -c
 python3 scripts/android/xupid_walk.py results/android
